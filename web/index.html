@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D Studio Powered by Claude</title><link rel="stylesheet" href="stil.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f6f74' stroke-width='2' stroke-linejoin='round'><path d='M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9'/></svg>">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body data-modus="bibliothek">
+<header id="kopf"></header>
+<main id="bibliothek"><nav id="filter" aria-label="Filter"></nav><section id="liste"></section><aside id="bchat" hidden></aside></main>
+<main id="markt"></main>
+<main id="arbeit">
+  <aside id="links"></aside>
+  <section id="mitte"><div id="werkzeuge" role="toolbar" aria-label="Werkzeuge"></div><div id="buehne"></div><div id="kontext"></div><div id="hinweis" role="status"></div><div id="ansichten" role="toolbar" aria-label="Ansicht"></div></section>
+  <aside id="seite"><div id="reiter" role="tablist"></div><div id="chat"></div><div id="akte"></div><div id="rechts"></div></aside>
+</main>
+<div id="meldungen" role="status" aria-live="polite"></div>
+<noscript>3D Studio Powered by Claude braucht JavaScript.</noscript>
+<script>addEventListener('error',e=>{if(e.target.tagName==='SCRIPT')document.getElementById('meldungen').textContent='Die 3D-Bibliothek konnte nicht geladen werden. Beim ersten Start ist eine Internetverbindung nötig.'},true)</script>
+<script type="module" src="app.js"></script></body></html>

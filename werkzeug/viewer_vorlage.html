@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef0f2,#15181b);--ink:light-dark(#16191c,#e8ebee);--mut:light-dark(#5d656d,#9aa3ab);--card:light-dark(#fff,#1e2226);--line:light-dark(#d5d9de,#2c3238);--acc:#0fa3a3;--bad:#e0533d;--ok:#2fa36b;--warn:#e39a2c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:14px max(3vw,16px)}
+h1{font-size:20px;margin:0;font-weight:600;margin-right:auto}
+h2{font-size:17px;font-weight:600;margin:28px max(3vw,16px) 6px}
+p.note{margin:0 max(3vw,16px) 10px;color:var(--mut);font-size:14px;max-width:70ch}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+button{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.fig{position:relative;height:min(70vh,700px);min-height:320px;margin:0 max(3vw,16px);border-radius:14px;overflow:hidden;background:var(--card);border:1px solid var(--line)}
+.fig canvas{position:absolute;inset:0;width:100%!important;height:100%!important;touch-action:none}
+.msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);font-size:15px;pointer-events:none}
+.tools{position:absolute;right:10px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.tools button{min-height:36px;font-size:13px;padding:0 10px;background:color-mix(in srgb,var(--card) 88%,transparent)}
+.info{display:flex;flex-wrap:wrap;gap:6px 22px;padding:12px max(3vw,16px) 4px;color:var(--mut);font-size:14px}
+.info b{color:var(--ink);font-weight:600}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.rear{margin:0 max(3vw,16px) 32px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;overflow-x:auto}
+.rear svg{display:block;width:100%;min-width:640px;height:auto}
+.rear .printer{fill:color-mix(in srgb,var(--mut) 12%,transparent);stroke:var(--mut);stroke-width:1.5}
+.rear .ams{fill:none;stroke:var(--mut);stroke-dasharray:5 4;stroke-width:1}
+.rear .rail{fill:color-mix(in srgb,var(--acc) 35%,transparent);stroke:var(--acc)}
+.rear .plate{fill:color-mix(in srgb,var(--ink) 28%,transparent);stroke:var(--ink);stroke-width:.8}
+.rear .inlet{fill:var(--warn);opacity:.8}
+.rear .feat{fill:color-mix(in srgb,var(--mut) 45%,transparent);stroke:var(--mut)}
+.rear .psuA{fill:color-mix(in srgb,var(--acc) 30%,transparent);stroke:var(--acc);stroke-dasharray:4 3}
+.rear .psuB{fill:color-mix(in srgb,var(--ok) 30%,transparent);stroke:var(--ok);stroke-width:1.5}
+.rear .psuBad{fill:color-mix(in srgb,var(--bad) 25%,transparent);stroke:var(--bad);stroke-width:1.5}
+.rear .psuBalt{fill:color-mix(in srgb,var(--warn) 22%,transparent);stroke:var(--warn);stroke-width:1.5;stroke-dasharray:6 4}
+.rear .lab{fill:var(--ink);font:12px Inter,system-ui,sans-serif}.rear .small{font-size:10.5px}.rear .mut{fill:var(--mut)}.rear .bad{fill:var(--bad)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mut);padding:8px 2px 0}
+</style></head><body>
+<header><h1>__TITLE__</h1><div class="tabs" id="tabs"></div></header>
+<div class="fig" id="fig"><div class="msg" id="msg">Lade Modell …</div>
+<div class="tools"><button id="v-iso">Iso</button><button id="v-back">Hinten</button><button id="v-front">Vorne</button><button id="v-side">Seite</button><button id="v-top">Oben</button></div></div>
+<div class="info" id="info"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const MODELS=__MODELS__;
+const fig=document.getElementById('fig'),msg=document.getElementById('msg'),info=document.getElementById('info'),tabs=document.getElementById('tabs');
+if(!window.THREE){msg.textContent='3D-Bibliothek konnte nicht geladen werden.';}
+else{
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));fig.prepend(renderer.domElement);
+renderer.sortObjects=true;
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(35,1,0.1,8000);cam.up.set(0,0,1);
+const ctl=new THREE.OrbitControls(cam,renderer.domElement);ctl.enableDamping=true;
+scene.add(new THREE.HemisphereLight(0xffffff,0x445566,0.8));
+const sun=new THREE.DirectionalLight(0xffffff,0.7);sun.position.set(1,-1.5,2);scene.add(sun);
+const fill=new THREE.DirectionalLight(0xffffff,0.35);fill.position.set(-1,1.5,0.5);scene.add(fill);
+const group=new THREE.Group();scene.add(group);
+let size=new THREE.Vector3(),center=new THREE.Vector3();const cache={};
+async function geo(file){
+  if(cache[file])return cache[file];
+  const r=await fetch(file);if(!r.ok)throw 0;const b64=(await r.text()).trim(),bin=atob(b64),u=new Uint8Array(bin.length);for(let k=0;k<bin.length;k++)u[k]=bin.charCodeAt(k);
+  const dv=new DataView(u.buffer),n=dv.getUint32(80,true),pos=new Float32Array(n*9),nor=new Float32Array(n*9);
+  for(let i=0;i<n;i++){const o=84+i*50;const nx=dv.getFloat32(o,true),ny=dv.getFloat32(o+4,true),nz=dv.getFloat32(o+8,true);
+    for(let k=0;k<9;k++)pos[i*9+k]=dv.getFloat32(o+12+k*4,true);for(let k=0;k<3;k++){nor[i*9+k*3]=nx;nor[i*9+k*3+1]=ny;nor[i*9+k*3+2]=nz;}}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('normal',new THREE.BufferAttribute(nor,3));
+  return cache[file]=g;}
+function view(dir){const d=Math.max(size.x,size.y,size.z)*2.3;cam.position.copy(center).add(new THREE.Vector3(...dir).normalize().multiplyScalar(d));ctl.target.copy(center);ctl.update();}
+const views={iso:[1,-1.3,0.9],back:[0.25,1,0.35],front:[0,-1,0.0001],side:[1,0,0.0001],top:[0,-0.0001,1]};
+for(const k in views)document.getElementById('v-'+k).onclick=()=>view(views[k]);
+async function load(i){
+  [...tabs.children].forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+  msg.textContent='Lade Modell …';msg.style.display='grid';
+  try{
+    const M=MODELS[i];const gs=await Promise.all(M.layers.map(l=>geo(l.file)));
+    group.clear();const bb=new THREE.Box3();
+    M.layers.forEach((l,k)=>{const op=l.opacity<1;
+      const mat=new THREE.MeshStandardMaterial({color:l.color,roughness:.5,metalness:.05,side:THREE.DoubleSide,transparent:op,opacity:l.opacity,depthWrite:!op});
+      const mesh=new THREE.Mesh(gs[k],mat);mesh.renderOrder=op?1:0;group.add(mesh);
+      if(l.opacity>=0.5){gs[k].computeBoundingBox();bb.union(gs[k].boundingBox);}});
+    if(bb.isEmpty())M.layers.forEach((l,k)=>{gs[k].computeBoundingBox();bb.union(gs[k].boundingBox);});
+    bb.getSize(size);bb.getCenter(center);
+    info.innerHTML='';M.layers.forEach(l=>{if(l.label){}});
+    const s=document.createElement('span');s.textContent='Größe: ';const b=document.createElement('b');b.textContent=`${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} mm`;s.append(b);info.append(s);
+    if(M.legend)M.legend.forEach(([c,t])=>{const e=document.createElement('span');const i_=document.createElement('i');i_.className='sw';i_.style.background=c;e.append(i_,t);info.append(e);});
+    msg.style.display='none';view(views.iso);
+  }catch(e){msg.textContent='Modell konnte nicht geladen werden.';}
+}
+MODELS.forEach((m,i)=>{const b=document.createElement('button');b.textContent=m.name;b.onclick=()=>load(i);tabs.append(b);});
+const ro=new ResizeObserver(()=>{const w=fig.clientWidth,h=fig.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();});ro.observe(fig);
+(function loop(){requestAnimationFrame(loop);ctl.update();renderer.render(scene,cam);})();
+load(0);
+}
+}
+</script></body></html>

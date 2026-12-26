@@ -1,0 +1,1011 @@
+{
+ "skizze": {
+  "name": "Skizze",
+  "grund": true,
+  "vorgabe": {
+   "art": "ziehen",
+   "h": "10",
+   "beidseitig": false,
+   "schraege": "0",
+   "winkel": "360",
+   "formen": [],
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "art",
+    "l": "Erzeugen",
+    "o": [
+     "ziehen",
+     "drehen"
+    ]
+   },
+   {
+    "k": "h",
+    "l": "Höhe"
+   },
+   {
+    "k": "beidseitig",
+    "l": "Nach beiden Seiten"
+   },
+   {
+    "k": "schraege",
+    "l": "Schräge"
+   },
+   {
+    "k": "winkel",
+    "l": "Drehwinkel"
+   }
+  ]
+ },
+ "quader": {
+  "name": "Quader",
+  "grund": true,
+  "vorgabe": {
+   "b": "40",
+   "t": "30",
+   "h": "20",
+   "r": "0",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "b",
+    "l": "Breite (x)"
+   },
+   {
+    "k": "t",
+    "l": "Tiefe (y)"
+   },
+   {
+    "k": "h",
+    "l": "Höhe (z)"
+   },
+   {
+    "k": "r",
+    "l": "Eckradius"
+   }
+  ]
+ },
+ "zylinder": {
+  "name": "Zylinder",
+  "grund": true,
+  "vorgabe": {
+   "d": "20",
+   "h": "20",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "d",
+    "l": "Durchmesser"
+   },
+   {
+    "k": "h",
+    "l": "Höhe"
+   }
+  ]
+ },
+ "rohr": {
+  "name": "Rohr",
+  "grund": true,
+  "vorgabe": {
+   "d": "30",
+   "di": "25",
+   "h": "20",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "d",
+    "l": "Außen-Ø"
+   },
+   {
+    "k": "di",
+    "l": "Innen-Ø"
+   },
+   {
+    "k": "h",
+    "l": "Höhe"
+   }
+  ]
+ },
+ "kegel": {
+  "name": "Kegel",
+  "grund": true,
+  "vorgabe": {
+   "d": "30",
+   "d2": "10",
+   "h": "20",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "d",
+    "l": "Ø unten"
+   },
+   {
+    "k": "d2",
+    "l": "Ø oben"
+   },
+   {
+    "k": "h",
+    "l": "Höhe"
+   }
+  ]
+ },
+ "kugel": {
+  "name": "Kugel",
+  "grund": true,
+  "vorgabe": {
+   "d": "20",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "d",
+    "l": "Durchmesser"
+   }
+  ]
+ },
+ "torus": {
+  "name": "Ring",
+  "grund": true,
+  "vorgabe": {
+   "d": "30",
+   "ds": "6",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "d",
+    "l": "Ring-Ø"
+   },
+   {
+    "k": "ds",
+    "l": "Dicke"
+   }
+  ]
+ },
+ "prisma": {
+  "name": "Vieleck-Säule",
+  "grund": true,
+  "vorgabe": {
+   "n": "6",
+   "sw": "20",
+   "h": "10",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "n",
+    "l": "Ecken"
+   },
+   {
+    "k": "sw",
+    "l": "Schlüsselweite"
+   },
+   {
+    "k": "h",
+    "l": "Höhe"
+   }
+  ]
+ },
+ "keil": {
+  "name": "Keil",
+  "grund": true,
+  "vorgabe": {
+   "b": "20",
+   "t": "30",
+   "h": "20",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "b",
+    "l": "Breite (x)"
+   },
+   {
+    "k": "t",
+    "l": "Tiefe (y)"
+   },
+   {
+    "k": "h",
+    "l": "Höhe (z)"
+   }
+  ]
+ },
+ "text": {
+  "name": "Text",
+  "grund": true,
+  "vorgabe": {
+   "text": "Text",
+   "g": "12",
+   "h": "1",
+   "schrift": "Arial",
+   "fett": true,
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "text",
+    "l": "Text"
+   },
+   {
+    "k": "g",
+    "l": "Schriftgröße"
+   },
+   {
+    "k": "h",
+    "l": "Tiefe"
+   },
+   {
+    "k": "schrift",
+    "l": "Schriftart",
+    "o": [
+     "Arial",
+     "Segoe UI",
+     "Verdana",
+     "Georgia",
+     "Consolas",
+     "Impact"
+    ]
+   },
+   {
+    "k": "fett",
+    "l": "Fett"
+   }
+  ]
+ },
+ "gewinde": {
+  "name": "Gewinde",
+  "grund": true,
+  "vorgabe": {
+   "d": "20",
+   "s": "2.5",
+   "l": "20",
+   "innen": false,
+   "spiel": "0.25",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "d",
+    "l": "Nenn-Ø"
+   },
+   {
+    "k": "s",
+    "l": "Steigung"
+   },
+   {
+    "k": "l",
+    "l": "Länge"
+   },
+   {
+    "k": "innen",
+    "l": "Innengewinde (zum Abziehen)"
+   },
+   {
+    "k": "spiel",
+    "l": "Spiel je Seite"
+   }
+  ]
+ },
+ "pfad": {
+  "name": "Rohr entlang Pfad",
+  "grund": true,
+  "vorgabe": {
+   "profil": "kreis",
+   "d": "8",
+   "b": "8",
+   "h": "5",
+   "wand": "0",
+   "r": "10",
+   "punkte": [
+    [
+     "0",
+     "0",
+     "0"
+    ],
+    [
+     "0",
+     "0",
+     "30"
+    ],
+    [
+     "30",
+     "0",
+     "30"
+    ]
+   ],
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "profil",
+    "l": "Profil",
+    "o": [
+     "kreis",
+     "rechteck"
+    ]
+   },
+   {
+    "k": "d",
+    "l": "Durchmesser"
+   },
+   {
+    "k": "b",
+    "l": "Breite"
+   },
+   {
+    "k": "h",
+    "l": "Höhe"
+   },
+   {
+    "k": "wand",
+    "l": "Wand (0 = voll)"
+   },
+   {
+    "k": "r",
+    "l": "Biegeradius"
+   },
+   {
+    "k": "punkte",
+    "l": "Punkte"
+   }
+  ]
+ },
+ "uebergang": {
+  "name": "Übergang",
+  "grund": true,
+  "vorgabe": {
+   "f1": "rechteck",
+   "b1": "40",
+   "t1": "30",
+   "r1": "4",
+   "f2": "kreis",
+   "b2": "20",
+   "t2": "20",
+   "r2": "4",
+   "h": "25",
+   "vx": "0",
+   "vy": "0",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "f1",
+    "l": "Unten",
+    "o": [
+     "rechteck",
+     "kreis"
+    ]
+   },
+   {
+    "k": "b1",
+    "l": "Breite / Ø unten"
+   },
+   {
+    "k": "t1",
+    "l": "Tiefe unten"
+   },
+   {
+    "k": "r1",
+    "l": "Eckradius unten"
+   },
+   {
+    "k": "f2",
+    "l": "Oben",
+    "o": [
+     "rechteck",
+     "kreis"
+    ]
+   },
+   {
+    "k": "b2",
+    "l": "Breite / Ø oben"
+   },
+   {
+    "k": "t2",
+    "l": "Tiefe oben"
+   },
+   {
+    "k": "r2",
+    "l": "Eckradius oben"
+   },
+   {
+    "k": "h",
+    "l": "Höhe"
+   },
+   {
+    "k": "vx",
+    "l": "Versatz x"
+   },
+   {
+    "k": "vy",
+    "l": "Versatz y"
+   }
+  ]
+ },
+ "import": {
+  "name": "Importierte Datei",
+  "grund": true,
+  "vorgabe": {
+   "datei": "",
+   "s": "1",
+   "teil": "",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "datei",
+    "l": "Datei"
+   },
+   {
+    "k": "s",
+    "l": "Maßstab"
+   }
+  ]
+ },
+ "code": {
+  "name": "Python-Code",
+  "grund": true,
+  "vorgabe": {
+   "code": "# Projekt-Parameter sind direkt verfügbar.\n# Am Ende muss „teil“ gesetzt sein.\nteil = extrude(RectangleRounded(40, 20, 4), 5)\nteil -= [o * Cylinder(2.25, 20) for o in GridLocations(24, 0, 2, 1)]\n",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "code",
+    "l": "build123d-Code"
+   }
+  ]
+ },
+ "loch": {
+  "name": "Loch",
+  "grund": false,
+  "vorgabe": {
+   "ziel": "",
+   "norm": "",
+   "art": "glatt",
+   "d": "4.5",
+   "dk": "9",
+   "tk": "4",
+   "tiefe": "0",
+   "nx": "1",
+   "ax": "20",
+   "ny": "1",
+   "ay": "20",
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "ziel",
+    "l": "Körper"
+   },
+   {
+    "k": "norm",
+    "l": "Schraube"
+   },
+   {
+    "k": "art",
+    "l": "Form",
+    "o": [
+     "glatt",
+     "senk",
+     "zylinder",
+     "mutter"
+    ]
+   },
+   {
+    "k": "d",
+    "l": "Loch-Ø"
+   },
+   {
+    "k": "dk",
+    "l": "Kopf-Ø"
+   },
+   {
+    "k": "tk",
+    "l": "Kopftiefe"
+   },
+   {
+    "k": "tiefe",
+    "l": "Tiefe (0 = durch)"
+   },
+   {
+    "k": "nx",
+    "l": "Anzahl x"
+   },
+   {
+    "k": "ax",
+    "l": "Abstand x"
+   },
+   {
+    "k": "ny",
+    "l": "Anzahl y"
+   },
+   {
+    "k": "ay",
+    "l": "Abstand y"
+   }
+  ]
+ },
+ "rundung": {
+  "name": "Runden",
+  "grund": false,
+  "vorgabe": {
+   "ziel": "",
+   "wahl": "punkte",
+   "punkte": [],
+   "r": "2"
+  },
+  "felder": [
+   {
+    "k": "ziel",
+    "l": "Körper"
+   },
+   {
+    "k": "wahl",
+    "l": "Kanten",
+    "o": [
+     "punkte",
+     "senkrecht",
+     "oben",
+     "unten",
+     "alle"
+    ]
+   },
+   {
+    "k": "punkte",
+    "l": "Gewählt"
+   },
+   {
+    "k": "r",
+    "l": "Radius"
+   }
+  ]
+ },
+ "fase": {
+  "name": "Fase",
+  "grund": false,
+  "vorgabe": {
+   "ziel": "",
+   "wahl": "punkte",
+   "punkte": [],
+   "r": "1"
+  },
+  "felder": [
+   {
+    "k": "ziel",
+    "l": "Körper"
+   },
+   {
+    "k": "wahl",
+    "l": "Kanten",
+    "o": [
+     "punkte",
+     "senkrecht",
+     "oben",
+     "unten",
+     "alle"
+    ]
+   },
+   {
+    "k": "punkte",
+    "l": "Gewählt"
+   },
+   {
+    "k": "r",
+    "l": "Breite"
+   }
+  ]
+ },
+ "aushoehlen": {
+  "name": "Aushöhlen",
+  "grund": false,
+  "vorgabe": {
+   "ziel": "",
+   "w": "2",
+   "zu": false,
+   "punkte": []
+  },
+  "felder": [
+   {
+    "k": "ziel",
+    "l": "Körper"
+   },
+   {
+    "k": "w",
+    "l": "Wandstärke"
+   },
+   {
+    "k": "zu",
+    "l": "Rundum geschlossen"
+   },
+   {
+    "k": "punkte",
+    "l": "Offene Flächen"
+   }
+  ]
+ },
+ "ziehen": {
+  "name": "Drücken/Ziehen",
+  "grund": false,
+  "vorgabe": {
+   "ziel": "",
+   "punkte": [],
+   "a": "5"
+  },
+  "felder": [
+   {
+    "k": "ziel",
+    "l": "Körper"
+   },
+   {
+    "k": "punkte",
+    "l": "Flächen"
+   },
+   {
+    "k": "a",
+    "l": "Abstand (− = hinein)"
+   }
+  ]
+ },
+ "muster": {
+  "name": "Reihe / Raster",
+  "grund": false,
+  "vorgabe": {
+   "quelle": "",
+   "nx": "3",
+   "ax": "20",
+   "ny": "1",
+   "ay": "20",
+   "nz": "1",
+   "az": "20",
+   "einzeln": false
+  },
+  "felder": [
+   {
+    "k": "quelle",
+    "l": "Vorlage"
+   },
+   {
+    "k": "nx",
+    "l": "Anzahl x"
+   },
+   {
+    "k": "ax",
+    "l": "Abstand x"
+   },
+   {
+    "k": "ny",
+    "l": "Anzahl y"
+   },
+   {
+    "k": "ay",
+    "l": "Abstand y"
+   },
+   {
+    "k": "nz",
+    "l": "Anzahl z"
+   },
+   {
+    "k": "az",
+    "l": "Abstand z"
+   },
+   {
+    "k": "einzeln",
+    "l": "Als einzelne Körper"
+   }
+  ]
+ },
+ "kreismuster": {
+  "name": "Kreismuster",
+  "grund": false,
+  "vorgabe": {
+   "quelle": "",
+   "n": "6",
+   "achse": "z",
+   "w": "360",
+   "cx": "0",
+   "cy": "0",
+   "cz": "0",
+   "einzeln": false
+  },
+  "felder": [
+   {
+    "k": "quelle",
+    "l": "Vorlage"
+   },
+   {
+    "k": "n",
+    "l": "Anzahl"
+   },
+   {
+    "k": "achse",
+    "l": "Drehachse",
+    "o": [
+     "x",
+     "y",
+     "z"
+    ]
+   },
+   {
+    "k": "w",
+    "l": "Winkel gesamt"
+   },
+   {
+    "k": "cx",
+    "l": "Mitte x"
+   },
+   {
+    "k": "cy",
+    "l": "Mitte y"
+   },
+   {
+    "k": "cz",
+    "l": "Mitte z"
+   },
+   {
+    "k": "einzeln",
+    "l": "Als einzelne Körper"
+   }
+  ]
+ },
+ "spiegeln": {
+  "name": "Spiegeln",
+  "grund": false,
+  "vorgabe": {
+   "quelle": "",
+   "ebene": "YZ",
+   "o": "0",
+   "ersetzen": false,
+   "einzeln": false
+  },
+  "felder": [
+   {
+    "k": "quelle",
+    "l": "Vorlage"
+   },
+   {
+    "k": "ebene",
+    "l": "Richtung",
+    "o": [
+     "YZ",
+     "XZ",
+     "XY"
+    ]
+   },
+   {
+    "k": "o",
+    "l": "Ebene bei"
+   },
+   {
+    "k": "ersetzen",
+    "l": "Original ersetzen"
+   },
+   {
+    "k": "einzeln",
+    "l": "Als eigener Körper"
+   }
+  ]
+ },
+ "verschieben": {
+  "name": "Verschieben / Drehen",
+  "grund": false,
+  "vorgabe": {
+   "ziel": "",
+   "s": "1",
+   "kopie": false,
+   "x": "0",
+   "y": "0",
+   "z": "0",
+   "rx": "0",
+   "ry": "0",
+   "rz": "0"
+  },
+  "felder": [
+   {
+    "k": "ziel",
+    "l": "Körper"
+   },
+   {
+    "k": "s",
+    "l": "Maßstab"
+   },
+   {
+    "k": "kopie",
+    "l": "Kopie erzeugen"
+   }
+  ]
+ },
+ "schneiden": {
+  "name": "Durchschneiden",
+  "grund": false,
+  "vorgabe": {
+   "ziel": "",
+   "ebene": "XY",
+   "o": "10",
+   "behalten": "beide"
+  },
+  "felder": [
+   {
+    "k": "ziel",
+    "l": "Körper"
+   },
+   {
+    "k": "ebene",
+    "l": "Schnitt trennt",
+    "o": [
+     "YZ",
+     "XZ",
+     "XY"
+    ]
+   },
+   {
+    "k": "o",
+    "l": "Schnitt bei"
+   },
+   {
+    "k": "behalten",
+    "l": "Behalten",
+    "o": [
+     "beide",
+     "oben",
+     "unten"
+    ]
+   }
+  ]
+ },
+ "verbinden": {
+  "name": "Körper kombinieren",
+  "grund": false,
+  "vorgabe": {
+   "ziel": "",
+   "werkzeug": "",
+   "op": "plus",
+   "spiel": "0",
+   "behalten": false
+  },
+  "felder": [
+   {
+    "k": "ziel",
+    "l": "Körper"
+   },
+   {
+    "k": "werkzeug",
+    "l": "mit Körper"
+   },
+   {
+    "k": "op",
+    "l": "Art",
+    "o": [
+     "plus",
+     "minus",
+     "schnitt"
+    ]
+   },
+   {
+    "k": "spiel",
+    "l": "Spiel rundum"
+   },
+   {
+    "k": "behalten",
+    "l": "Zweiten Körper behalten"
+   }
+  ]
+ },
+ "auflegen": {
+  "name": "Auf Fläche legen",
+  "grund": false,
+  "vorgabe": {
+   "ziel": "",
+   "n": [
+    0,
+    0,
+    -1
+   ],
+   "punkte": []
+  },
+  "felder": [
+   {
+    "k": "ziel",
+    "l": "Körper"
+   }
+  ]
+ },
+ "loeschen": {
+  "name": "Körper entfernen",
+  "grund": false,
+  "vorgabe": {
+   "ziel": ""
+  },
+  "felder": [
+   {
+    "k": "ziel",
+    "l": "Körper"
+   }
+  ]
+ }
+}

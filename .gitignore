@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+target/
+dist/
+_pakete/
+/*.exe
+/*.dll
+result.json
