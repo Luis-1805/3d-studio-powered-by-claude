@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::{Child, ChildStdin, Command, Stdio}, sync::mpsc::{channel, Receiver}};
 pub const START: &str = "https://makerworld.com/";
 pub struct Lauf { kind: Child, ein: Option<ChildStdin>, aus: Receiver<Value> }
-#[derive(Default)] pub struct Markt { pub lauf: Option<Lauf>, pub lage: Option<[i32; 6]>, pub url: String, pub stand: (bool, bool, bool), pub infos: Vec<(String, Option<String>)>, /** Projekt, aus dem der Nutzer kam */ pub von: Option<(String, String)>, pub hwnd: isize, pub probe: Option<String>, pub test: bool, pub fehler: String, pub gestartet: u32 }
+#[derive(Default)] pub struct Markt { pub lauf: Option<Lauf>, pub lage: Option<[i32; 6]>, pub url: String, pub stand: (bool, bool, bool), pub infos: Vec<(String, Option<String>)>, /** Projekt, aus dem der Nutzer kam */ pub von: Option<(String, String, Option<String>)>, pub hwnd: isize, pub probe: Option<String>, pub test: bool, pub fehler: String, pub gestartet: u32 }
 impl Markt {
     fn programm() -> Option<PathBuf> { let p = std::env::var_os("STUDIO_MARKT").map(PathBuf::from).or_else(|| Some(std::env::current_exe().ok()?.parent()?.join("markt").join("markt.exe")))?; p.exists().then_some(p) }
     fn sende(&mut self, v: Value) { if let Some(e) = self.lauf.as_mut().and_then(|l| l.ein.as_mut()) { let _ = writeln!(e, "{v}").and_then(|_| e.flush()); } }
@@ -30,8 +30,14 @@ fn oeffne_programm(u: &str) { let _ = Command::new("rundll32.exe").args(["url.dl
 impl Studio {
     /// Zu einer Modellseite: aus einem Projekt heraus merkt sich das Studio den Rückweg
     pub fn markt_auf(&mut self, link: String) {
-        self.verwerfen(move |st| st.sichere_dann(move |st| { let von = st.id.clone().map(|i| { let n = if st.ist_code() { s(&st.w.code, "name") } else { s(&st.doc, "name") }; let n = if n.is_empty() { i.clone() } else { n.to_owned() }; (i, n) }); if st.id.is_some() || st.datei.is_object() { st.schliesse_projekt() } 
+        self.verwerfen(move |st| st.sichere_dann(move |st| { let von = st.id.clone().map(|i| { let n = if st.ist_code() { s(&st.w.code, "name") } else { s(&st.doc, "name") }; let n = if n.is_empty() { i.clone() } else { n.to_owned() }; let d = Some(s(&st.datei, "pfad").to_owned()); (i, n, d) });
+            if st.id.is_some() || st.datei.is_object() { st.schliesse_projekt() } 
             if !link.is_empty() { st.markt.auf(link) } st.markt.von = von; st.modus = Modus::Markt }))
+    }
+    /// Zurück dorthin, von wo aus MakerWorld geöffnet wurde: zum Projekt mit derselben Datei oder (ohne Datei) zu seiner Modellseite
+    pub fn markt_zurueck(&mut self) {
+        let Some((i, _, _d)) = self.markt.von.take() else { return };
+        self.oeffne(&i)
     }
     fn markt_da(&mut self, t: String, projekt: Option<String>) { if self.modus != Modus::Markt { if projekt.is_some() { self.melde(t.clone()) } else { self.fehler(t.clone()) } } self.markt.infos.insert(0, (t, projekt)); self.markt.infos.truncate(4) }
     pub fn markt_meldungen(&mut self) {

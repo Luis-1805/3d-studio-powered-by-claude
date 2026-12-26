@@ -22,12 +22,12 @@ Entfernen geht über Windows-Einstellungen → Apps. Deine Projekte bleiben dabe
 |---|---|
 | App | Windows 10 oder 11 (64 Bit) |
 | Chat mit Claude | [Claude Code](https://code.claude.com/docs/en/setup), dort selbst angemeldet |
-| Versionen | [Git](https://git-scm.com) |
 | Druckzeit und Drucken | [Bambu Studio](https://bambulab.com/download/studio) |
 
 ## Was die App kann
 
 - Teile mit Claude oder von Hand bauen, mit benannten Maßen, die du jederzeit ändern kannst
+- Bilder, PDFs, Textdateien und Modelle mit Strg+V in den Chat einfügen
 - Vorschauen von Claude ansehen: das Teil zusammengebaut und eingebaut, auf Wunsch mit Gerät, Wand oder Kabeln, die nicht mitgedruckt werden
 - Messen, schneiden, Überhänge zeigen, Druckbarkeit prüfen
 - 3MF für Bambu Studio, STL und STEP ausgeben

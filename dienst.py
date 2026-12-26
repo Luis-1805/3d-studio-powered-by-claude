@@ -274,7 +274,7 @@ def a_version(q):
             return {"doc": filamente_in(versionen.lade(d, q["version"]))}
         elif q["art"] == "marke": akte.aendere_marke(d, q["nr"], {k: q[k] for k in ("titel", "text", "reife") if k in q}); akte_neu(q["id"])
         elif q["id"] in schmutzig: sichern(q["id"])
-        return {"stufen": akte.STUFEN, "reifen": akte.REIFE, "tests": [{k: e[k] for k in ("titel", "version", "ergebnis")} for e in akte.info(d)["eintraege"] if e["art"] == "testdruck"], **akte.stand(d), "versionen": akte.verlauf(d), "git": bool(shutil.which("git"))}
+        return {"stufen": akte.STUFEN, "reifen": akte.REIFE, "tests": [{k: e[k] for k in ("titel", "version", "ergebnis")} for e in akte.info(d)["eintraege"] if e["art"] == "testdruck"], **akte.stand(d), "versionen": akte.verlauf(d), "git": bool(versionen.git_da())}
 
 # ---------- Claude ----------
 VORGABEN = json.load(open(os.path.join(HIER, "vorgaben.json"), encoding="utf-8")); FREI, FREICODE, freinr = {}, set(), [0]
@@ -945,17 +945,50 @@ def a_ki_frage(q):
     claude_chat.dazu(q["id"], art="frage", fid=os.urandom(6).hex(), fragen=F, text=" ".join(f["frage"] for f in F)); chat_melden(q["id"]); return {}
 def chat_melden(i): melde_alle({"art": "chat", "id": i})
 def a_chat(q): return {**claude_chat.stand(q["id"], chatort(q["id"])), "claude": claude_chat.status(), "freigaben": [{"nr": n, "art": f["art"], "code": f["code"]} for n, f in list(FREI.items()) if f["id"] == q["id"]]}
+def chat_dateien(i, art, pfade):
+    """Dateien aus der Oberfläche für Claude vorbereiten: Namen für den Verlauf und Inhaltsblöcke. PDF und Text gehen direkt mit, Modelle als Kopie ins Projekt."""
+    n, bl, gross = [], [], 0
+    for p in map(str, pfade[:6]):
+        name = os.path.basename(p); e = os.path.splitext(name)[1].lower()
+        try: g = os.path.getsize(p) if os.path.isfile(p) else -1
+        except OSError: g = -1
+        if g < 0: raise Fehler(f"„{name}“ gibt es nicht mehr")
+        if e in ENDUNG:
+            if art == "ablage": raise Fehler("Modelle kannst du nur in einem Projekt an Claude schicken")
+            if g > 3e8: raise Fehler(f"„{name}“ ist zu groß")
+            with open(p, "rb") as f: roh = f.read()
+            o = os.path.join(quelle(i), "anhang") if art == "code" else os.path.join(projekt(i), "import"); b = os.path.splitext(name)[0]; z, k = os.path.join(o, name), 2
+            while os.path.exists(z) and open(z, "rb").read() != roh: z = os.path.join(o, f"{b} {k}{e}"); k += 1
+            if not os.path.exists(z): schreib(z, roh)
+            bl.append({"type": "text", "text": f"Der Nutzer hat die Modelldatei „{name}“ angehängt. Kopie im Projekt: " + (f"anhang/{os.path.basename(z)}" if art == "code" else f"{z}\nMit datei_importieren und diesem Pfad kannst du sie als Körper einfügen, wenn der Nutzer das möchte.")})
+        elif e == ".pdf":
+            gross += g
+            if gross > 2e7: raise Fehler("Die PDFs sind zusammen zu groß, möglich sind 20 MB")
+            with open(p, "rb") as f: roh = f.read()
+            if not roh.startswith(b"%PDF"): raise Fehler(f"„{name}“ ist kein lesbares PDF")
+            bl.append({"type": "document", "title": name[:200], "source": {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(roh).decode()}})
+        else:
+            if g > 5e6: raise Fehler(f"„{name}“ ist zu groß")
+            with open(p, "rb") as f: roh = f.read()
+            if b"\0" in roh and not roh.startswith((b"\xff\xfe", b"\xfe\xff")): raise Fehler(f"„{name}“ kann Claude nicht lesen. Möglich sind Bilder, PDF, Textdateien und Modelle (STL, 3MF, STEP)")
+            try: x = roh.decode("utf-16" if roh[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+            except UnicodeDecodeError: x = roh.decode("cp1252", "replace")
+            if len(x) > 100_000: x = x[:100_000] + "\n… (gekürzt)"
+            bl.append({"type": "document", "title": name[:200], "source": {"type": "text", "media_type": "text/plain", "data": x or "(leer)"}})
+        n.append(name)
+    return n, bl
 def a_chat_senden(q):
     d = chatort(q["id"]); art = "ablage" if q["id"] == ABLAGE else "code" if ist_code(q["id"]) else "studio"; t = str(q.get("text") or "").strip(); b = []
     for x in (q.get("bilder") or [])[:6]:
         m = re.fullmatch(r"data:(image/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)", x)
         if not m: raise Fehler("Dieses Bildformat geht nicht")
         b.append((m[1], m[2]))
-    if not t and not b: raise Fehler("Bitte eine Nachricht eingeben")
+    n, bl = chat_dateien(q["id"], art, q.get("dateien") or [])
+    if not t and not b and not n: raise Fehler("Bitte eine Nachricht eingeben")
     if art == "ablage": akte.merke(DATEN)
     else:
         with psperre: sichern(q["id"])
-    claude_chat.senden(q["id"], d, DATEN, art, t[:20000] or "Sieh dir das Bild an.", str(q.get("kontext") or "")[:4000], b, str(q.get("modell") or ""), str(q.get("aufwand") or ""), q.get("antwort"), chat_melden, chat_fertig); return {}
+    claude_chat.senden(q["id"], d, DATEN, art, t[:20000] or ("Sieh dir die Anhänge an." if n else "Sieh dir das Bild an."), str(q.get("kontext") or "")[:4000], b, str(q.get("modell") or ""), str(q.get("aufwand") or ""), q.get("antwort"), chat_melden, chat_fertig, n, bl); return {}
 def a_chat_stopp(q):
     claude_chat.stoppen(q["id"]); x = SKRIPT.get(q["id"]); x and claude_chat._ende(x)
     for f in list(FREI.values()):

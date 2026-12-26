@@ -47,7 +47,7 @@ fn platz(z: &Path) -> u64 { let mut o = z; while !o.is_dir() { let Some(p) = o.p
 fn helfer() -> Vec<(&'static str, &'static str, bool, &'static str)> {
     let u = |k: &str| PathBuf::from(std::env::var_os(k).unwrap_or_default()); let im_pfad = |n: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|o| o.join(n).is_file())); let pf = u("ProgramFiles");
     vec![("Claude Code", "Damit Claude im Studio mitbauen kann. Dazu brauchst du ein Claude-Konto.", im_pfad("claude.exe") || im_pfad("claude.cmd") || u("USERPROFILE").join(r".local\bin\claude.exe").is_file() || u("APPDATA").join(r"npm\claude.cmd").is_file() || u("APPDATA").join(r"Claude\claude-code").is_dir() || fs::read_dir(u("LOCALAPPDATA").join("Claude-Data")).is_ok_and(|l| l.flatten().any(|o| o.path().join("claude-code").is_dir())), "https://claude.com/claude-code"),
-        ("Bambu Studio", "Zum Slicen und Drucken.", pf.join(r"Bambu Studio\bambu-studio.exe").is_file(), "https://bambulab.com/de/download/studio"), ("Git", "Hebt frühere Stände deiner Projekte als Versionen auf.", im_pfad("git.exe") || pf.join(r"Git\cmd\git.exe").is_file() || u("LOCALAPPDATA").join(r"Programs\Git\cmd\git.exe").is_file(), "https://git-scm.com/download/win")]
+        ("Bambu Studio", "Zum Slicen und Drucken.", pf.join(r"Bambu Studio\bambu-studio.exe").is_file(), "https://bambulab.com/de/download/studio")]
 }
 /// Entfernen läuft aus einer Kopie im Temp-Ordner, damit der Programmordner ganz verschwinden kann
 /// Jede Kopie heißt anders, weil die vorige noch offen sein kann. Alte räumt die nächste weg
@@ -183,5 +183,5 @@ fn main() {
         if k != 100 { return } tisch = h;
     }
     ab(mit_balken(leise, if da { "Dein Studio wird erneuert …" } else { "Dein Studio wird eingerichtet …" }, || installiere(&ich, &ziel, tisch)), "Das hat leider nicht geklappt");
-    if starten || (leise || update) && soll_starten() { los() } else if !leise && !update && frage("Fertig, viel Spaß beim Bauen!", "Du findest das Studio im Startmenü. Für den Chat brauchst du Claude Code mit einem Claude-Konto, für Versionen Git und zum Drucken Bambu Studio.", &[(100, "Studio starten"), (2, "Schließen")], None, "").0 == 100 { los() }
+    if starten || (leise || update) && soll_starten() { los() } else if !leise && !update && frage("Fertig, viel Spaß beim Bauen!", "Du findest das Studio im Startmenü. Für den Chat brauchst du Claude Code mit einem Claude-Konto und zum Drucken Bambu Studio.", &[(100, "Studio starten"), (2, "Schließen")], None, "").0 == 100 { los() }
 }

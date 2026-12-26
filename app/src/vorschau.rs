@@ -45,7 +45,7 @@ impl Studio {
     pub fn vor_neu(&mut self) { if self.w.vor.an && !self.w.vor.id.is_empty() { let i = self.w.vor.id.clone(); self.vor_zeig(&i) } else { self.w.vor.id.clear(); self.w.vor.a = None } }
     pub fn vor_liste(&mut self, ui: &mut Ui) {
         let f = farben(ui.ctx()); let l = self.w.vor.liste.clone();
-        if l.is_empty() { block(ui, |ui| { stil::h2(ui, "Noch keine Vorschau"); stil::leise(ui, "Claude kann hier das fertige Teil zusammengebaut zeigen, auch mit Dingen, die nicht gedruckt werden: Gerät, Kabel, Schrauben oder Wand."); ui.add_space(4.0); if knopf(sy::FUNKEL, "Claude darum bitten").haupt().zeig(ui).clicked() { self.vor_bitte("Zeig mir eine Vorschau, wie das Teil eingebaut aussieht, mit allem, was drumherum wichtig ist.") } }); return }
+        if l.is_empty() { block(ui, |ui| { stil::h2(ui, "Noch keine Vorschau"); stil::leise(ui, "Claude kann hier das fertige Teil zusammengebaut zeigen, auch mit Dingen, die nicht gedruckt werden: Gerät, Kabel, Schrauben oder Wand."); ui.add_space(4.0); if knopf(sy::CLAUDE, "Claude darum bitten").haupt().zeig(ui).clicked() { self.vor_bitte("Zeig mir eine Vorschau, wie das Teil eingebaut aussieht, mit allem, was drumherum wichtig ist.") } }); return }
         for (n, v) in l.iter().enumerate() {
             let id = s(v, "id").to_owned(); if n == 0 || (v["fund"].is_string() && !l[n - 1]["fund"].is_string()) { if v["fund"].is_string() { Frame::new().inner_margin(Margin { left: 10, right: 10, top: 10, bottom: 2 }).show(ui, |ui| { stil::h3(ui, "Aus den Projektdateien").on_hover_text("Diese Ansichten sind in Claude Code entstanden. Das Studio zeigt sie nur an.") }); } }
             block(ui, |ui| { self.vor_zeile(ui, v); if self.w.vor.id == id { self.vor_teile(ui, &f) } });
@@ -64,7 +64,7 @@ impl Studio {
     }
     fn vor_menue(&mut self, ui: &mut Ui, v: &Value) {
         ui.spacing_mut().item_spacing.y = 0.0; let k = |ui: &mut Ui, i: &str, t: &str| { let r = knopf(i, t).still().links().breit(240.0).zeig(ui).clicked(); if r { ui.close() } r }; let (id, name) = (s(v, "id").to_owned(), s(v, "name").to_owned()); let pid = self.id.clone();
-        if k(ui, sy::FUNKEL, "Von Claude ändern lassen") { let t = format!("Ändere die Vorschau „{name}“: "); self.tu(move |st| st.vor_bitte(&t)) }
+        if k(ui, sy::CLAUDE, "Von Claude ändern lassen") { let t = format!("Ändere die Vorschau „{name}“: "); self.tu(move |st| st.vor_bitte(&t)) }
         if v["fund"].is_string() { return }
         if k(ui, sy::STIFT, "Umbenennen") { let (id, pid, name) = (id.clone(), pid.clone(), name.clone()); self.tu(move |st| st.eingabe("Vorschau umbenennen", &name, "Umbenennen", 80, move |st, n| st.api("vorschau_name", json!({"id": pid, "vorschau": id, "name": n}), |st, _| st.vor_lade(String::new())))) }
         if k(ui, sy::WEG, "Löschen") { self.tu(move |st| st.frage("Vorschau löschen?", &format!("„{name}“ verschwindet aus der Liste. Am Modell ändert sich nichts, und in den früheren Versionen des Projekts bleibt sie erhalten."), "Löschen", true, move |st| st.api("vorschau_weg", json!({"id": pid, "vorschau": id}), |st, _| st.vor_lade(String::new())))) }

@@ -107,6 +107,21 @@ try:
     soll(f"Modell gewählt {V[-1]}", "m=claude-opus-5-5 e=high" in V[-1]["text"] and c["modell"] == "claude-opus-5-5" and c["aufwand"] == "high"); soll(f"Bild und Frage im Chat {V[-5:]}", b0.get("text") == "So sieht es aus" and [o["titel"] for o in q0["fragen"][0]["optionen"]] == ["2 mm", "3 mm"])
     cb = lambda n: (lambda s, r: (s, open(r["bild"], "rb").read() if s == 200 else b""))(*ruf("/api/chatbild", {"id": P, "n": n})); soll("Chatbilder", cb(b0["bild"])[1][:4] == b"\x89PNG" and cb(du["bilddateien"][0])[1] == base64.b64decode(PNG) and cb("../projekt.json")[0] == 400 and cb("chat_x.png")[0] == 400)
     ruf("/api/chat_senden", {"id": P, "text": "3 mm", "antwort": {"fid": q0["fid"], "wahl": [["3 mm"]]}}); time.sleep(1.5); c = ruf("/api/chat", {"id": P})[1]; soll("Antwort gemerkt", next(e for e in c["verlauf"] if e.get("art") == "frage").get("antwort") == [["3 mm"]])
+    # Angehängte Dateien
+    O = os.path.join(D, "..", os.path.basename(D) + "_anhang"); os.makedirs(O, exist_ok=True); dp = lambda n, d: (open(os.path.join(O, n), "wb").write(d), os.path.join(O, n))[1]
+    ecke = [[0, 0, 0], [9, 0, 0], [0, 9, 0], [0, 0, 9]]; stl = b"solid x\n" + b"".join(b"facet normal 0 0 0\nouter loop\n" + b"".join(b"vertex %d %d %d\n" % tuple(ecke[k]) for k in d) + b"endloop\nendfacet\n" for d in ((0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3))) + b"endsolid x\n"
+    L = [dp("Datenblatt.pdf", b"%PDF-1.4 x"), dp("Maße.txt", "Breite 40 mm, Höhe ü".encode("cp1252")), dp("liste.csv", "a;b".encode("utf-16")), dp("Teil.stl", stl)]
+    def haenge(l, t="zeig anhang"):
+        r = ruf("/api/chat_senden", {"id": P, "text": t, "dateien": l})
+        for _ in range(300):
+            c = ruf("/api/chat", {"id": P})[1]
+            if not c["laeuft"]: break
+            time.sleep(.1)
+        return r, c
+    (s, _), c = haenge(L); du = [e for e in c["verlauf"] if e["wer"] == "du"][-1]; B = json.loads([e for e in c["verlauf"] if e.get("text", "").startswith("[{")][-1]["text"]); k = os.path.join(D, P, "import", "Teil.stl")
+    soll(f"Dateien im Chat {B}", s == 200 and du["dateien"] == ["Datenblatt.pdf", "Maße.txt", "liste.csv", "Teil.stl"] and [b["type"] for b in B] == ["document", "document", "document", "text", "text"] and B[0]["source"]["media_type"] == "application/pdf" and B[1]["source"]["data"] == "Breite 40 mm, Höhe ü" and B[2]["source"]["data"] == "a;b" and "Teil.stl" in B[3]["text"] and open(k, "rb").read() == stl)
+    haenge([L[3]]); soll("Modell nicht doppelt", [x for x in os.listdir(os.path.dirname(k)) if x.startswith("Teil")] == ["Teil.stl"]); soll("Angehängtes Modell importieren", not mcp(("datei_importieren", {"pfad": k}))[0].get("isError"))
+    soll("Falsche Dateien", all(haenge([p])[0][0] == 400 for p in (dp("x.exe", b"MZ\0\0"), dp("falsch.pdf", b"kein"), os.path.join(O, "weg.txt"), O))); soll("Modell nicht in der Ablage", ruf("/api/chat_senden", {"id": "_ablage", "text": "x", "dateien": [L[3]]})[0] == 400); [os.remove(os.path.join(O, x)) for x in os.listdir(O)]; os.rmdir(O)
     soll("Frage nur im Chat", bool(mcp(("frage_stellen", {"fragen": [{"frage": "a", "optionen": [{"titel": "b"}, {"titel": "c"}]}]}))[0].get("isError")))
     soll("Kein Leeren des Chats", ruf("/api/chat_neu", {"id": P})[0] == 404 and len(ruf("/api/chat", {"id": P})[1]["verlauf"]) > 2); chat("neu"); n0 = len(ruf("/api/chat", {"id": P})[1]["verlauf"])
     stop = []; leser = [threading.Thread(target=lambda: [(ruf("/api/chat", {"id": P}), time.sleep(.01)) for _ in iter(lambda: bool(stop), True)]) for _ in range(6)]; [x.start() for x in leser]

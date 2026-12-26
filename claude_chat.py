@@ -121,7 +121,7 @@ def dazu(i, **e):
         if i not in LAUF: raise ValueError("Das geht nur im Studio-Chat")
         LAUF[i]["v"]["verlauf"].append({"wer": "claude", "zeit": time.time(), **e})
 
-def senden(i, d, daten, art, text, kontext="", bilder=(), modell="", aufwand="", antwort=None, melden=lambda *a: None, fertig=lambda *a: None):
+def senden(i, d, daten, art, text, kontext="", bilder=(), modell="", aufwand="", antwort=None, melden=lambda *a: None, fertig=lambda *a: None, dateien=(), bloecke=()):
     st = status()
     if not st["da"]: raise ValueError("Das Claude-Programm wurde auf diesem PC nicht gefunden")
     if not st["angemeldet"] and not status(True)["angemeldet"]: raise ValueError("Bitte zuerst in Claude Code anmelden")
@@ -131,8 +131,8 @@ def senden(i, d, daten, art, text, kontext="", bilder=(), modell="", aufwand="",
         if i in LAUF: raise ValueError("Claude arbeitet noch an der letzten Nachricht")
         v = verlauf(d); f = next((e for e in v["verlauf"] if antwort and e.get("fid") == antwort.get("fid") and "antwort" not in e), None)
         if f: f["antwort"] = [[str(w)[:300] for w in x] for x in antwort["wahl"]][:len(f["fragen"])]
-        v["modell"] = modell; v["aufwand"] = aufwand; v["verlauf"].append({"wer": "du", "text": text, "bilder": len(bilder), "bilddateien": [bild_ablegen(d, base64.b64decode(b), {"image/png": "png", "image/webp": "webp"}.get(m, "jpg")) for m, b in bilder], "zeit": time.time()}); LAUF[i] = l = {"v": v, "p": None, "stopp": False}
-    _sichere(d, v); threading.Thread(target=_lauf, args=(i, d, daten, art, l, text, kontext, bilder, (modell, aufwand), melden, fertig), daemon=True).start()
+        v["modell"] = modell; v["aufwand"] = aufwand; v["verlauf"].append({"wer": "du", "text": text, "bilder": len(bilder), "bilddateien": [bild_ablegen(d, base64.b64decode(b), {"image/png": "png", "image/webp": "webp"}.get(m, "jpg")) for m, b in bilder], **({"dateien": list(dateien)} if dateien else {}), "zeit": time.time()}); LAUF[i] = l = {"v": v, "p": None, "stopp": False}
+    _sichere(d, v); threading.Thread(target=_lauf, args=(i, d, daten, art, l, text, kontext, bilder, (modell, aufwand), melden, fertig, bloecke), daemon=True).start()
 
 def stoppen(i):
     with schloss: l = LAUF.get(i)
@@ -142,12 +142,12 @@ def stoppen(i):
 def _ende(p):
     if p.poll() is None: subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=LEISE) if os.name == "nt" else p.kill()
 
-def _lauf(i, d, daten, art, l, text, kontext, bilder, modell, melden, fertig):
+def _lauf(i, d, daten, art, l, text, kontext, bilder, modell, melden, fertig, bloecke=()):
     v = l["v"]; ver = v["verlauf"]; ab = len(ver)
     def sag(**e): ver.append({"wer": "claude", "zeit": time.time(), **e})
     try:
         for versuch in (0, 1):
-            f = _einmal(i, d, daten, art, l, text, kontext, bilder, modell, melden, sag)
+            f = _einmal(i, d, daten, art, l, text, kontext, bilder, modell, melden, sag, bloecke)
             if f == "sitzung" and versuch == 0: v["sitzung"] = None; kontext = "Der frühere Chatverlauf ist nicht mehr verfügbar. Lies zuerst das Projekt.\n" + kontext; continue
             break
         if l["stopp"]: sag(art="info", text="Angehalten. Bereits gesicherte Änderungen bleiben.")
@@ -171,7 +171,7 @@ def _titel(b):
     if n == "WebFetch": return ("Webseite gelesen: " + (urllib.parse.urlsplit(str(e.get("url", ""))).hostname or ""))[:200]
     return str(e.get("notiz") or e.get("titel") or "")[:200]
 
-def _einmal(i, d, daten, art, l, text, kontext, bilder, modell, melden, sag):
+def _einmal(i, d, daten, art, l, text, kontext, bilder, modell, melden, sag, bloecke=()):
     v, ver = l["v"], l["v"]["verlauf"]; ort = os.path.join(os.path.dirname(d), "_cache", "claude"); os.makedirs(ort, exist_ok=True)
     sp = os.path.join(ort, re.sub(r"\W", "_", i) + ".md")
     with open(sp, "w", encoding="utf-8") as f: f.write(anleitung(art, d))
@@ -186,7 +186,7 @@ def _einmal(i, d, daten, art, l, text, kontext, bilder, modell, melden, sag):
     p = l["p"] = subprocess.Popen(befehl(*a), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=os.path.join(d, "quelle") if art == "code" else ort, env=umgebung(), creationflags=LEISE)
     if l["stopp"]: _ende(p)
     uhr = threading.Timer(FRIST, _ende, (p,)); uhr.daemon = True; uhr.start(); err = []; threading.Thread(target=lambda: err.append(p.stderr.read().decode("utf-8", "replace")), daemon=True).start()
-    inhalt = [{"type": "image", "source": {"type": "base64", "media_type": m, "data": b}} for m, b in bilder] + [{"type": "text", "text": (f"<studio>\n{kontext}\n</studio>\n\n" if kontext else "") + text}]
+    inhalt = [{"type": "image", "source": {"type": "base64", "media_type": m, "data": b}} for m, b in bilder] + list(bloecke) + [{"type": "text", "text": (f"<studio>\n{kontext}\n</studio>\n\n" if kontext else "") + text}]
     try: p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": inhalt}}).encode() + b"\n"); p.stdin.close()
     except OSError: pass
     akt, fertig, fehler, letzte = None, False, None, 0

@@ -67,6 +67,8 @@ pub fn zerlege(d: &str) -> Vec<Vec<Pos2>> {
     zuege
 }
 thread_local!(static MERK: RefCell<HashMap<String, Rc<Vec<Vec<Pos2>>>>> = RefCell::default());
+/// Das Claude-Logo ist eine Fläche statt einer Linie. Die App zeichnet es selbst (logo.rs), der Installer braucht es nicht
+pub const CLAUDE: &str = FUNKEL;
 pub fn male(p: &Painter, d: &str, r: Rect, farbe: Color32) { male_dick(p, d, r, farbe, 1.7) }
 pub fn male_dick(p: &Painter, d: &str, r: Rect, farbe: Color32, dick: f32) {
     let z = MERK.with(|m| m.borrow_mut().entry(d.to_owned()).or_insert_with(|| Rc::new(zerlege(d))).clone());

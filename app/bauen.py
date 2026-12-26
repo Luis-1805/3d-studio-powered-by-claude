@@ -1,8 +1,8 @@
 """Baut die App neu (nur nötig nach Änderungen in app/): python app/bauen.py
 Mit --installer entsteht zusätzlich dist/3D-Studio-Powered-by-Claude-Setup.exe samt eigenem Python (aus dem Python, das dieses Skript ausführt).
 Braucht Rust (Ziel x86_64-pc-windows-gnu). Zwischendateien liegen in %TEMP%/3dnb. Chromium (CEF, 132 MB) lädt das Skript einmal nach %TEMP%/3dn-cef und prüft die Prüfsumme."""
-import ctypes, glob, hashlib, io, lzma, os, site, shutil, struct, subprocess, sys, tarfile, tempfile, tomllib, urllib.parse, urllib.request
-from concurrent.futures import ProcessPoolExecutor
+import ctypes, glob, hashlib, io, lzma, os, site, shutil, struct, subprocess, sys, tarfile, tempfile, time, tomllib, urllib.parse, urllib.request, zipfile
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from ctypes import wintypes as w
 from PIL import Image, ImageDraw
 A = os.path.dirname(os.path.abspath(__file__)); Z = os.path.dirname(A); BAU = os.path.join(tempfile.gettempdir(), "3dnb")
@@ -39,6 +39,21 @@ def cef():
         with tarfile.open(p) as t: t.extractall(o, filter="data")
         os.remove(p)
     return z
+# ---------- Git ----------
+GIT, GIT_SHA = "2.56.1.windows.2/MinGit-2.56.1.2-busybox-64-bit.zip", "5384d777e7254568dc79a137e7d04e2b6070076af399d574bff06c3f3ffa53f0"
+def git():
+    """Vom offiziellen MinGit nur git.exe mit seinen Bibliotheken: mehr brauchen die Versionen nicht (kein Netz, keine Shell)."""
+    p = os.path.join(tempfile.gettempdir(), "3dn-git.zip"); o = os.path.join(Z, "git"); u = "ucrt64/"
+    if not os.path.isfile(p): print("Git wird geladen (46 MB) …"); urllib.request.urlretrieve("https://github.com/git-for-windows/git/releases/download/v" + GIT, p)
+    with open(p, "rb") as f: assert hashlib.sha256(f.read()).hexdigest() == GIT_SHA, "Die Prüfsumme von Git stimmt nicht"
+    with zipfile.ZipFile(p) as z:
+        q = {f"bin/{n}": f"{u}bin/{n}" for n in ("git.exe", "libiconv-2.dll", "libintl-8.dll", "libpcre2-8-0.dll", "libz-1.dll")} | {"LICENSE.txt": "LICENSE.txt"}
+        for n in z.namelist():
+            t = n.split("/")
+            if n.startswith(u + "share/licenses/") and t[3] in ("gettext-runtime", "libiconv", "pcre2", "zlib") and t[-1]: q["lizenzen/" + "/".join(t[3:])] = n
+        for ziel, n in q.items():
+            d = z.read(n); w = os.path.join(o, ziel); os.makedirs(os.path.dirname(w), exist_ok=True)
+            if not os.path.isfile(w) or open(w, "rb").read() != d: open(w, "wb").write(d)
 def markt():
     """MakerWorld-Ansicht: markt/markt.exe ist bootstrap.exe aus CEF, sie lädt unsere markt.dll und schaltet die Sandbox ein."""
     c = cef(); cargo(os.path.join(A, "markt"), "markt", **D, CEF_ORDNER=c); o = os.path.join(Z, "markt"); os.makedirs(os.path.join(o, "locales"), exist_ok=True); e = os.path.join(BAU, "markt", "markt.exe"); shutil.copy(os.path.join(c, "Release", "bootstrap.exe"), e); ressourcen(e, False)
@@ -46,7 +61,7 @@ def markt():
     for p in q: shutil.copy(p, o)
     for s in ("de", "en-US"): shutil.copy(os.path.join(c, "Resources", "locales", s + ".pak"), os.path.join(o, "locales"))
 # ---------- Installer ----------
-PROGRAMM = ("*.py", "*.md", "vorgaben.json", "LICENSE", NAME + ".exe", "markt/**/*", "daten/**/*", "werkzeug/**/*", "app/steuern.py")
+PROGRAMM = ("*.py", "*.md", "vorgaben.json", "LICENSE", NAME + ".exe", "markt/**/*", "git/**/*", "daten/**/*", "werkzeug/**/*", "app/steuern.py")
 def dateien():
     """(Pfad im Programmordner, Quelldatei): das Studio und ein eigenes Python ohne Entwicklerteile."""
     for m in PROGRAMM:
@@ -67,13 +82,24 @@ def block(l):
         with open(p, "rb") as f: d = f.read()
         n = rel.replace("\\", "/").encode(); o.append(c.compress(struct.pack("<I", len(n)) + n + struct.pack("<Q", len(d)) + d))
     return b"".join([*o, c.compress(struct.pack("<I", 0)), c.flush()])
+def gepackt(l):
+    """Block aus dem Zwischenspeicher, sonst neu packen. Python, Chromium und Git ändern sich fast nie und sind in beiden Fassungen gleich."""
+    h = hashlib.sha256(b"xz6")
+    for rel, p in l:
+        with open(p, "rb") as f: h.update(rel.replace("\\", "/").encode() + b"\0" + hashlib.file_digest(f, "sha256").digest())
+    o = os.path.join(BAU, "pakete"); z = os.path.join(o, h.hexdigest()); os.makedirs(o, exist_ok=True)
+    if os.path.isfile(z): os.utime(z); return open(z, "rb").read()
+    d = block(l); t = f"{z}.{os.getpid()}"; open(t, "wb").write(d); os.replace(t, z); return d
 def installer():
-    cargo(os.path.join(A, "installer"), KENN + "-installer", **D); e = os.path.join(BAU, KENN + "-installer", "release", "fertig.exe"); shutil.copy(os.path.join(os.path.dirname(e), "installer.exe"), e); passt(e); ressourcen(e)
+    alt = os.path.join(Z, "dist", NAME.replace(" ", "-") + "-Setup.exe"); os.path.exists(alt) and os.remove(alt)         # schlägt der Bau fehl, bleibt kein veraltetes Setup liegen
+    e = os.path.join(BAU, KENN + "-installer", "release", "fertig.exe"); shutil.copy(os.path.join(os.path.dirname(e), "installer.exe"), e); passt(e); ressourcen(e)
     alle = {r.replace("\\", "/").lower(): (r, p) for r, p in dateien()}; fehlt = [m for m in ("numpy", "scipy", "matplotlib", "build123d", "manifold3d", "trimesh", "pil") if f"python/lib/site-packages/{m}/__init__.py" not in alle and not any(k.startswith(f"python/lib/site-packages/{m}.") for k in alle)]; assert not fehlt, f"Im Python fehlen: {fehlt}"
-    alle = sorted(alle.values(), key=lambda x: -os.path.getsize(x[1])); K = 8; bl = [[0, []] for _ in range(K)]
-    for x in alle: b = min(bl, key=lambda b: b[0]); b[0] += os.path.getsize(x[1]) + 500; b[1].append(x)
+    alle = sorted(alle.values(), key=lambda x: (-os.path.getsize(x[1]), x[0])); K = 8; bl = [[0, []] for _ in range(K)]
+    fest = lambda r: r.replace("\\", "/").startswith(("python/", "markt/", "git/")) and not r.endswith(("markt.exe", "markt.dll"))
+    for x in alle: b = bl[0] if not fest(x[0]) else min(bl[1:], key=lambda b: b[0]); b[0] += os.path.getsize(x[1]) + 500; b[1].append(x)
     for b in bl: b[1].sort(key=lambda x: (os.path.splitext(x[0])[1], x[0]))               # Ähnliches nebeneinander packt besser
-    with ProcessPoolExecutor(4) as pool: teile = list(pool.map(block, [b[1] for b in bl]))
+    with ProcessPoolExecutor(4) as pool: teile = list(pool.map(gepackt, [b[1] for b in bl]))
+    for n in glob.glob(os.path.join(BAU, "pakete", "*")): time.time() - os.path.getmtime(n) > 14 * 86400 and os.remove(n)
     os.makedirs(os.path.join(Z, "dist"), exist_ok=True); ziel = os.path.join(Z, "dist", NAME.replace(" ", "-") + "-Setup.exe")
     with open(ziel, "wb") as f, open(e, "rb") as q: f.write(q.read()); [f.write(t) for t in teile]; f.write(struct.pack(f"<{K}QI", *map(len, teile), K) + b"3DSTUDIO")
     print("Installer:", ziel, os.path.getsize(ziel) >> 20, "MB aus", sum(b[0] for b in bl) >> 20, "MB,", len(alle), "Dateien, SHA-256", hashlib.sha256(open(ziel, "rb").read()).hexdigest())
@@ -87,8 +113,9 @@ if __name__ == "__main__":
     v = {tomllib.load(open(os.path.join(A, *o, "Cargo.toml"), "rb"))["package"]["version"] for o in ((), ("installer",))}; assert len(v) == 1, f"App und Installer haben verschiedene Versionen: {v}"
     p = io.BytesIO(); bild(256).save(p, "PNG"); s = os.path.join(A, "symbol.png")
     if not os.path.exists(s) or open(s, "rb").read() != p.getvalue(): open(s, "wb").write(p.getvalue())
-    cargo(A, KENN, **D)
+    with ThreadPoolExecutor() as pool:                                        # App und Installer gleichzeitig
+        for x in [pool.submit(cargo, A, KENN, **D)] + ([pool.submit(cargo, os.path.join(A, "installer"), KENN + "-installer", **D)] if "--installer" in sys.argv else []): x.result()
     r = os.path.join(BAU, KENN, "release"); neu = os.path.join(r, "fertig.exe"); shutil.copy(os.path.join(r, "studio3d.exe"), neu); passt(neu); ressourcen(neu); shutil.copy(neu, os.path.join(Z, NAME + ".exe"))
-    markt()
+    markt(); git()
     print("App:", os.path.join(Z, NAME + ".exe"), os.path.getsize(neu) // 1024, "KB")
     if "--installer" in sys.argv: installer()

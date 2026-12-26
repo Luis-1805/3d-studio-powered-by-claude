@@ -1,7 +1,7 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 //! 3D Studio als Desktop-App. Oberfläche und 3D-Ansicht sind Rust, gerechnet wird im Python-Dienst (dienst.py) mit build123d.
 #![allow(dead_code)]
-mod akte; mod ansicht; mod bibliothek; mod bilder; mod chat; mod dialoge; mod dienst; mod druck; mod formel; mod greifer; mod markt; mod messen; mod netz; mod schritte; mod skizze; mod stil; mod symbole; mod testzugang; mod update; mod vorschau; mod werkstatt; mod zeichner;
+mod akte; mod ansicht; mod bibliothek; mod bilder; mod chat; mod dialoge; mod dienst; mod druck; mod formel; mod greifer; mod markt; mod messen; mod netz; mod schritte; mod skizze; mod stil; mod symbole; mod testzugang; mod update; mod vorschau; mod werkstatt; mod zeichner; mod zwischen;
 use ansicht::Ansicht;
 use dialoge::{Dialog, Meldung};
 use eframe::egui::{self, *};
@@ -54,7 +54,7 @@ fn main() -> eframe::Result {
     // Letzte Größe und Lage; passt sie nicht mehr auf einen Bildschirm, schiebt Windows das Fenster zurück ins Bild
     let lage: Option<Vec<f32>> = std::fs::read_to_string(fenster_datei(test.is_some())).ok().map(|t| t.split_whitespace().filter_map(|x| x.parse().ok()).collect::<Vec<f32>>()).filter(|l| l.len() == 5 && l[2] >= 400.0 && l[3] >= 300.0 && l[2] < 9000.0);
     if let Some(l) = &lage { fenster = fenster.with_position([l[0], l[1]]).with_inner_size([l[2], l[3]]).with_maximized(l[4] != 0.0).with_clamp_size_to_monitor_size(true) }
-    let opt = eframe::NativeOptions { viewport: fenster, depth_buffer: 24, multisampling: 4, centered: lage.is_none(), ..Default::default() };
+    let opt = eframe::NativeOptions { viewport: fenster, depth_buffer: 24, multisampling: 4, centered: lage.is_none(), event_loop_builder: Some(Box::new(|b| { use winit::platform::windows::EventLoopBuilderExtWindows; b.with_msg_hook(zwischen::mithoeren); })), ..Default::default() };
     let r = eframe::run_native(NAME, opt, Box::new(move |cc| Ok(Box::new(Studio::neu(cc, daten.as_deref(), test)?))));
     if let Err(e) = &r { rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title(NAME).set_description(format!("Das Studio konnte nicht starten.\n\n{e}")).show(); } r
 }
@@ -93,7 +93,7 @@ impl Studio {
         let f = farben(ui.ctx());
         Panel::top("kopf").show_separator_line(false).frame(Frame::new().fill(f.flaeche).inner_margin(Margin::symmetric(12, 8))).show(ui, |ui| ui.horizontal(|ui| { ui.spacing_mut().item_spacing.x = 8.0; ui.set_min_height(34.0); match self.modus {
             Modus::Bibliothek | Modus::Markt => {
-                let markt = self.modus == Modus::Markt; match self.markt.von.clone().filter(|_| markt) { Some((i, n)) => { let kurz: String = if n.chars().count() > 28 { n.chars().take(27).chain(['…']).collect() } else { n }; if knopf(sy::ZURUECK, &kurz).titel("Zurück zum Projekt").zeig(ui).clicked() { self.markt.von = None; self.oeffne(&i); return } } None => self.marke(ui) } ui.add_space(6.0);
+                let markt = self.modus == Modus::Markt; match self.markt.von.clone().filter(|_| markt) { Some((_, n, _)) => { let kurz: String = if n.chars().count() > 28 { n.chars().take(27).chain(['…']).collect() } else { n }; if knopf(sy::ZURUECK, &kurz).titel("Zurück zum Projekt").zeig(ui).clicked() { return self.markt_zurueck() } } None => self.marke(ui) } ui.add_space(6.0);
                 if knopf(None, "Meine Modelle").still().an(!markt).fett().zeig(ui).clicked() && markt { self.bibliothek() }
                 if knopf(None, "MakerWorld").still().an(markt).fett().zeig(ui).clicked() { self.markt_auf(String::new()); self.markt.von = None }
                 stil::rechts(ui, |ui| { if markt { if nur(sy::REGLER, "Einstellungen").zeig(ui).clicked() { self.einstellungen() } 
@@ -142,7 +142,7 @@ impl Studio {
     fn abgelegt(&mut self, ctx: &Context) {
         let l: Vec<String> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_string_lossy().into_owned()).collect()); if l.is_empty() || !self.dialoge.is_empty() || self.modus == Modus::Markt { return }
        
-        let (b, m): (Vec<String>, Vec<String>) = l.into_iter().partition(|p| [".png", ".jpg", ".jpeg", ".webp"].iter().any(|e| p.to_lowercase().ends_with(e))); if !b.is_empty() && self.id.is_some() { self.reiter(werkstatt::Reiter::Claude); for p in b { match std::fs::read(&p) { Ok(d) => self.chat_bild(d), Err(e) => self.fehler(e.to_string()) } } } if !m.is_empty() { self.verwerfen(move |st| st.import(m)) }
+        let (b, m): (Vec<String>, Vec<String>) = l.into_iter().partition(|p| [".png", ".jpg", ".jpeg", ".webp"].iter().any(|e| p.to_lowercase().ends_with(e))); let (m, d): (Vec<String>, Vec<String>) = m.into_iter().partition(|p| [".stl", ".3mf", ".step", ".stp"].iter().any(|e| p.to_lowercase().ends_with(e))); let b = [b, d].concat(); if !b.is_empty() && self.id.is_some() { self.reiter(werkstatt::Reiter::Claude); self.chat_dazu(b) } if !m.is_empty() { self.verwerfen(move |st| st.import(m)) }
     }
     /// Einstellungen: Testzugang öffnen oder schließen, die App startet dafür neu
     pub fn test_block(&mut self, ui: &mut Ui) {
@@ -190,7 +190,7 @@ impl eframe::App for Studio {
             }
         } });
         for t in std::mem::take(&mut self.taten) { t(self) } if let Some(gl) = self.gl.clone() { self.male_vorschau(&gl) }
-        self.zeig_skizze(&ctx); self.zeig_dialoge(&ctx); self.zeig_gross(&ctx); self.zeig_meldungen(&ctx); self.nach_aenderung(&ctx); self.takt(&ctx); self.vor_takt(); self.upd_takt();
+        self.zeig_skizze(&ctx); self.zeig_dialoge(&ctx); self.zeig_gross(&ctx); self.zeig_meldungen(&ctx); self.nach_aenderung(&ctx); self.takt(&ctx); self.vor_takt(); self.upd_takt(); zwischen::gedrueckt();
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) { if let Some(l) = self.fenster { let _ = std::fs::write(fenster_datei(self.test_an.is_some()), l.map(|x| x.to_string()).join(" ")); } self.markt.ende(); self.d.schliesse(); if self.neu_starten.is_none() { self.upd_ende() } if let Some(t) = self.neu_starten { let mut a: Vec<String> = std::env::args().skip(1).collect(); if let Some(i) = a.iter().position(|x| x == "--testzugang") { a.remove(i); if a.get(i).is_some_and(|x| !x.starts_with("--")) { a.remove(i); } } if t { a.push("--testzugang".into()) } if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).args(a).spawn(); } } }
 }

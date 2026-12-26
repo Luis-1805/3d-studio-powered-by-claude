@@ -13,10 +13,15 @@ def ersetze(t, p):
             if n == 39: raise
             time.sleep(.05)
 
+def git_da():
+    """Das mitgelieferte Git, sonst das auf dem PC installierte, sonst None."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "git", "bin", "git.exe"); return p if os.path.isfile(p) else shutil.which("git")
+
 def git(d, *a, roh=False):
-    if not shutil.which("git"): raise GitFehler("Git ist nicht installiert, deshalb gibt es keine Versionen")
+    g = git_da()
+    if not g: raise GitFehler("Git fehlt, deshalb gibt es keine Versionen. Installiere das Studio noch einmal")
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}; env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
-    r = subprocess.run(["git", "-C", d, "-c", "user.name=Du", "-c", "user.email=studio@localhost", "-c", "core.autocrlf=false", "-c", "core.longpaths=true", "-c", "core.quotepath=false", *a],
+    r = subprocess.run([g, "-C", d, "-c", "user.name=Du", "-c", "user.email=studio@localhost", "-c", "core.autocrlf=false", "-c", "core.longpaths=true", "-c", "core.quotepath=false", *a],
                        capture_output=True, env=env, creationflags=0x08000000 if os.name == "nt" else 0)
     if r.returncode: raise GitFehler("Versionskontrolle: " + r.stderr.decode("utf-8", "replace").strip()[:300])
     return r.stdout if roh else r.stdout.decode("utf-8", "replace")

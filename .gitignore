@@ -4,6 +4,7 @@ target/
 dist/
 _pakete/
 /markt/
+/git/
 /*.exe
 /*.dll
 result.json
