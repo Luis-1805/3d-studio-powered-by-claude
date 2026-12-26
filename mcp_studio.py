@@ -1,19 +1,25 @@
-"""Studio-Werkzeuge für Claude (MCP über stdin/stdout). Alle Aufrufe gehen an den laufenden Studio-Server.
+"""Studio-Werkzeuge für Claude (MCP über stdin/stdout). Alle Aufrufe gehen über eine Windows-Pipe an die laufende App.
 Im Studio-Chat ist das Projekt fest vorgegeben (--projekt). Ohne --projekt nutzbar aus jeder Claude-Sitzung; startet das Studio bei Bedarf."""
-import argparse, http.client, json, os, subprocess, sys, time
-A = argparse.ArgumentParser(); A.add_argument("--port", type=int, default=8387); A.add_argument("--projekt"); A.add_argument("--code", action="store_true"); A.add_argument("--ablage", action="store_true"); A = A.parse_args(); HIER = os.path.dirname(os.path.abspath(__file__))
+import argparse, glob, json, os, subprocess, sys, time
+from multiprocessing.connection import Client
+A = argparse.ArgumentParser(); A.add_argument("--daten", default=os.path.join(os.path.expanduser("~"), "Documents", "3D Studio")); A.add_argument("--projekt"); A.add_argument("--code", action="store_true"); A.add_argument("--ablage", action="store_true"); A = A.parse_args(); HIER = os.path.dirname(os.path.abspath(__file__))
 sys.stdin.reconfigure(encoding="utf-8"); sys.stdout.reconfigure(encoding="utf-8", newline="\n")
 
+LEITUNG = os.path.join(A.daten, "_cache", "leitung.json"); VERB = []
+def verbinde():
+    d = json.load(open(LEITUNG, encoding="utf-8")); return Client(d["pipe"], authkey=d["schluessel"].encode())
 def ruf(was, **d):
     for v in range(60):
         try:
-            c = http.client.HTTPConnection("127.0.0.1", A.port, timeout=880); c.request("POST", "/api/" + was, json.dumps(d), {"X-Studio": "1"}); r = c.getresponse(); j = json.loads(r.read()); break
-        except ConnectionRefusedError:
+            if not VERB: VERB.append(verbinde())
+            VERB[0].send_bytes(json.dumps([was, d]).encode()); j = json.loads(VERB[0].recv_bytes()); break
+        except (OSError, EOFError, ValueError):
+            VERB.clear()
             if A.projekt or v == 59: raise ValueError("3D Studio läuft nicht")
-            if v == 0: subprocess.Popen([sys.executable, os.path.join(HIER, "server.py"), "--fenster", "--port", str(A.port)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000008 if os.name == "nt" else 0)
+            if v == 0 and (e := next((x for x in glob.glob(os.path.join(HIER, "*.exe")) if "Entfernen" not in x), None)): subprocess.Popen([e, "--daten", A.daten], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000008)
             time.sleep(.5)
-    if r.status != 200: raise ValueError(j.get("fehler", "Unbekannter Fehler"))
-    return j
+    if "gut" not in j: raise ValueError(j.get("fehler", "Unbekannter Fehler"))
+    return j["gut"]
 
 S = lambda b, **x: {"type": "string", "description": b, **x}
 PRO = {} if A.projekt and not A.ablage else {"projekt": S("Name des Projekts")}
@@ -48,6 +54,14 @@ AKTE = [
  werkzeug("version_reife", "Setzt die Reife einer Version. frei (freigegeben) nur, wenn der Nutzer das ausdrücklich sagt.", {"version": S("Nummer, z. B. 1.3"), "reife": S("Reife", enum=["entwurf", "test", "frei", "weg"])}, ["version", "reife"]),
  werkzeug("filamente_lesen", "Filamentsorten, die Bambu Studio für den Drucker kennt, und die Rollen des Nutzers. Mit Suche auch die Farben von Bambu Lab.", {"suche": S("z. B. „PLA Matte“")}, projekt=False),
  werkzeug("version_abschliessen", "Gibt dem fertigen Arbeitsschritt eine Versionsnummer und einen verständlichen Namen. Einmal am Ende jeder Änderung.", {"stufe": S("fix = kleine Korrektur, alles passt weiter; klein = Funktion, Form oder Maß geändert; gross = neuer Aufbau oder passt nicht mehr zu früheren Teilen", enum=["fix", "klein", "gross"]), "titel": S("Was ist anders, z. B. „Haken 2 mm breiter, Wand 3 mm“"), "beschreibung": S("Grund, Maße, was noch zu testen ist")}, ["titel", "stufe"])]
+VT = {"type": "object", "properties": {"name": S("Was es ist, z. B. „Halter“ oder „Netzteil“"), "farbe": S("#RRGGBB"), "deckkraft": {"type": "number", "description": "1 = fest, 0.3 = durchsichtig; große Umgebung durchsichtig, damit das Teil zu sehen bleibt"}, "fremd": {"type": "boolean", "description": "true = Umgebung, wird nicht gedruckt (Gerät, Kabel, Schrauben, Wand)"},
+    "pos": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": ["number", "string"]}, "description": "Verschiebung x, y, z in mm" + ("" if A.code else ", auch Formeln mit den Parametern")}, "drehung": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": ["number", "string"]}, "description": "Drehung um x, y, z in Grad"},
+    **({} if A.code else {"koerper": L("Körper-ids des Modells; sie wachsen bei Änderungen mit")}), "datei": {"type": ["string", "array"], "items": {"type": "string"}, "description": "STL-, 3MF- oder STEP-Datei im Projekt oder aus der Bibliothek, auch mehrere"}, "teile": L("nur Teile der Datei, deren Name das enthält"),
+    "schritte": {"type": "array", "description": "Einfache Form für die Umgebung, gebaut wie im Studio" + (": typ quader (b, t, h, r), zylinder (d, h), rohr (da, di, h), kugel (d), skizze …, stehen mittig auf z = 0, Lage x, y, z, Drehung rx, ry, rz, op neu/plus/minus mit ziel" if A.code else ", Formeln mit den Parametern des Projekts erlaubt"), "items": {"type": "object", "properties": {"id": S("id"), "typ": S("Schritt-Typ"), "name": S("Name"), "p": {"type": "object"}}, "required": ["id", "typ"]}}}, "required": ["name"]}
+VOR = [
+ werkzeug("vorschau_zeigen", "Legt eine Vorschau an oder ändert sie und zeigt sie dem Nutzer im Reiter „Vorschauen“: das fertige Teil zusammengebaut, auch mit Gegenstücken und Umgebung, die nicht gedruckt werden. Ohne teile wird eine vorhandene nur gezeigt. Liefert ein Bild und die Lage aller Teile zum Prüfen.", {"name": S("Kurzer Name, z. B. „Eingebaut“"), "vorschau": S("id einer vorhandenen Vorschau, um sie zu ändern"), "text": S("Ein Satz: was zu sehen ist und was nur geschätzt ist"), "blick": S("Blickrichtung beim Öffnen", enum=["schraeg", "vorne", "hinten", "links", "rechts", "oben", "unten"]), "teile": {"type": "array", "items": VT, "description": "vollständige Liste; je Teil genau eines von " + ("datei oder schritte" if A.code else "koerper, datei oder schritte")}}),
+ werkzeug("vorschauen_lesen", "Alle Vorschauen des Projekts mit ihrem Aufbau."),
+ werkzeug("vorschau_loeschen", "Entfernt eine Vorschau aus der Liste.", {"vorschau": S("id oder Name")}, ["vorschau"])]
 FREMD = [
  werkzeug("projekte_liste", "Alle anderen Projekte des Nutzers im Studio mit Art, Kategorie, Status und Beschreibung.", {"suche": S("Suchwörter; leer = alle")}, projekt=False),
  werkzeug("anderes_projekt_lesen", "Liest ein anderes Projekt, ohne es zu ändern. Ohne datei: Akte und Aufbau (Studio-Projekt: Parameter, Schritte, Körper; Skript-Projekt: Text- und Modelldateien). Mit datei: Inhalt eines Skripts oder Textes.", {"projekt": S("Name aus projekte_liste"), "datei": S("Pfad in jenem Projekt"), "ab": {"type": "integer", "description": "bei langen Dateien ab diesem Zeichen"}}, ["projekt"], projekt=False),
@@ -65,7 +79,7 @@ if A.code: W = [
  werkzeug("filamente_setzen", "Schreibt andere Filamente oder eine andere Zuordnung in eine Kopie der 3MF („… (Filamente).3mf“). Form und Vorlage bleiben gleich. Für dauerhafte Änderungen eines Generators besser dessen spec.json anpassen.", {"datei": S("Pfad im Projekt"), "filamente": {"type": "array", "description": "nur geänderte oder neue", "items": {"type": "object", "properties": {"nr": {"type": "integer"}, "profil": S("Name aus filamente_lesen"), "farbe": S("#RRGGBB")}, "required": ["nr"]}}, "teile": {"type": "object", "description": "Teil des Namens → Filamentnummer"}}, ["datei"]),
  werkzeug("zeigen", "Zeigt dem Nutzer eine Modelldatei des Projekts in der 3D-Ansicht.", {"datei": S("Pfad im Projekt")}, ["datei"]),
  werkzeug("leitfaden", "Geprüfte build123d-Muster und die Übersicht des Werkzeugkastens (modell.py, pruef.py, cad.py, ausgabe.py)."), *[w for w in W if w["name"] in ("versionen", "version_laden", "bibliothek_suchen")]]
-W = SORT + AKTE[:3] + [w for w in W if w["name"] == "bibliothek_suchen"] if A.ablage else W + AKTE + (FREMD if A.projekt else [])
+W = SORT + AKTE[:3] + [w for w in W if w["name"] == "bibliothek_suchen"] if A.ablage else W + VOR + AKTE + (FREMD if A.projekt else [])
 if A.ablage: W.append(werkzeug("projekt_anlegen", "Legt ein leeres Projekt an, dem Dateien zugeordnet werden können.", {"name": S("Name"), "kategorie": S("Kategorie"), "beschreibung": S("Beschreibung")}, ["name"], projekt=False))
 elif not A.projekt: W += SORT; W += [werkzeug("projekte", "Listet alle Studio-Projekte.", projekt=False), werkzeug("projekt_anlegen", "Legt ein leeres Projekt an.", {"name": S("Name")}, ["name"], projekt=False),
                         werkzeug("anleitung", "Bauanleitung: alle Schritt-Typen, Felder und Regeln. Vor der ersten Änderung lesen.", projekt=False)]
@@ -79,6 +93,9 @@ def tu(n, a):
     i = A.projekt or a.pop("projekt", None); t = lambda x: [{"type": "text", "text": x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)}]
     if n == "frage_stellen": ruf("ki_frage", id=i, fragen=a["fragen"]); return t("Die Fragen stehen im Chat. Beende jetzt deine Antwort, die Auswahl kommt als nächste Nachricht.")
     if n == "bild_schicken": ruf("ki_bild", id=i, achse=a.pop("schnittachse", "y"), bei=a.pop("schnitt_bei", None), **a); return t("Das Bild steht im Chat")
+    if n == "vorschau_zeigen": r = ruf("ki_vorschau", id=i, **a); b = r.pop("png"); return [*t(r), {"type": "image", "data": b, "mimeType": "image/png"}]
+    if n == "vorschauen_lesen": return t(ruf("ki_vorschauen", id=i))
+    if n == "vorschau_loeschen": ruf("ki_vorschau_weg", id=i, **a); return t("Entfernt")
     if n == "projekte_liste": return t(ruf("ki_projekte", id=i, **a))
     if n == "anderes_projekt_ansehen": return [{"type": "image", "data": ruf("ki_fremd_ansehen", id=i, achse=a.pop("schnittachse", "y"), bei=a.pop("schnitt_bei", None), **a)["png"], "mimeType": "image/png"}]
     if n == "anderes_projekt_lesen": return t(ruf("ki_fremd_lesen", id=i, **a))

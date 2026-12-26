@@ -1,0 +1,1373 @@
+{
+ "typ": {
+  "skizze": {
+   "n": "Skizze",
+   "i": "M4 20l3-1L19 7l-2-2L5 17zM14 8l2 2",
+   "lage": 1,
+   "f": [
+    {
+     "k": "art",
+     "l": "Erzeugen",
+     "d": "ziehen",
+     "o": [
+      [
+       "ziehen",
+       "Hochziehen"
+      ],
+      [
+       "drehen",
+       "Drehen"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "h",
+     "l": "Höhe",
+     "d": "10",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "art",
+      "nicht": [
+       "drehen"
+      ]
+     }
+    },
+    {
+     "k": "beidseitig",
+     "l": "Nach beiden Seiten",
+     "d": false,
+     "art": "ja",
+     "wenn": {
+      "k": "art",
+      "nicht": [
+       "drehen"
+      ]
+     }
+    },
+    {
+     "k": "schraege",
+     "l": "Schräge",
+     "d": "0",
+     "e": "°",
+     "art": "zahl",
+     "wenn": {
+      "k": "art",
+      "nicht": [
+       "drehen"
+      ]
+     }
+    },
+    {
+     "k": "winkel",
+     "l": "Drehwinkel",
+     "d": "360",
+     "e": "°",
+     "art": "zahl",
+     "wenn": {
+      "k": "art",
+      "in": [
+       "drehen"
+      ]
+     }
+    }
+   ],
+   "vor": {
+    "formen": []
+   }
+  },
+  "quader": {
+   "n": "Quader",
+   "i": "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+   "lage": 1,
+   "f": [
+    {
+     "k": "b",
+     "l": "Breite (x)",
+     "d": "40",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "t",
+     "l": "Tiefe (y)",
+     "d": "30",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "h",
+     "l": "Höhe (z)",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "r",
+     "l": "Eckradius",
+     "d": "0",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "zylinder": {
+   "n": "Zylinder",
+   "i": "M5 6c0-4 14-4 14 0s-14 4-14 0v12c0 4 14 4 14 0V6",
+   "lage": 1,
+   "f": [
+    {
+     "k": "d",
+     "l": "Durchmesser",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "h",
+     "l": "Höhe",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "rohr": {
+   "n": "Rohr",
+   "i": "M5 6c0-4 14-4 14 0s-14 4-14 0v12c0 4 14 4 14 0V6M9 6c0-1.3 6-1.3 6 0s-6 1.3-6 0",
+   "lage": 1,
+   "f": [
+    {
+     "k": "d",
+     "l": "Außen-Ø",
+     "d": "30",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "di",
+     "l": "Innen-Ø",
+     "d": "25",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "h",
+     "l": "Höhe",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "kegel": {
+   "n": "Kegel",
+   "i": "M12 3L4 18c0 4 16 4 16 0z",
+   "lage": 1,
+   "f": [
+    {
+     "k": "d",
+     "l": "Ø unten",
+     "d": "30",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "d2",
+     "l": "Ø oben",
+     "d": "10",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "h",
+     "l": "Höhe",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "kugel": {
+   "n": "Kugel",
+   "i": "M12 3a9 9 0 100 18 9 9 0 000-18M3 12c0 4 18 4 18 0",
+   "lage": 1,
+   "f": [
+    {
+     "k": "d",
+     "l": "Durchmesser",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "torus": {
+   "n": "Ring",
+   "i": "M2 12c0-8 20-8 20 0s-20 8-20 0M8 11.5c0-2 8-2 8 0s-8 2-8 0",
+   "lage": 1,
+   "f": [
+    {
+     "k": "d",
+     "l": "Ring-Ø",
+     "d": "30",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "ds",
+     "l": "Dicke",
+     "d": "6",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "prisma": {
+   "n": "Vieleck-Säule",
+   "i": "M7 3h10l4 5-4 5H7L3 8zM3 8v8l4 5h10l4-5V8M7 13v8M17 13v8",
+   "lage": 1,
+   "f": [
+    {
+     "k": "n",
+     "l": "Ecken",
+     "d": "6",
+     "e": "",
+     "art": "zahl"
+    },
+    {
+     "k": "sw",
+     "l": "Schlüsselweite",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "h",
+     "l": "Höhe",
+     "d": "10",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "keil": {
+   "n": "Keil",
+   "i": "M3 19h13l5-4V6L16 9zM16 9v10",
+   "lage": 1,
+   "f": [
+    {
+     "k": "b",
+     "l": "Breite (x)",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "t",
+     "l": "Tiefe (y)",
+     "d": "30",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "h",
+     "l": "Höhe (z)",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "text": {
+   "n": "Text",
+   "i": "M5 6V4h14v2M12 4v16M9 20h6",
+   "lage": 1,
+   "f": [
+    {
+     "k": "text",
+     "l": "Text",
+     "d": "Text",
+     "art": "text"
+    },
+    {
+     "k": "g",
+     "l": "Schriftgröße",
+     "d": "12",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "h",
+     "l": "Tiefe",
+     "d": "1",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "schrift",
+     "l": "Schriftart",
+     "d": "Arial",
+     "o": [
+      [
+       "Arial",
+       "Arial"
+      ],
+      [
+       "Segoe UI",
+       "Segoe UI"
+      ],
+      [
+       "Verdana",
+       "Verdana"
+      ],
+      [
+       "Georgia",
+       "Georgia"
+      ],
+      [
+       "Consolas",
+       "Consolas"
+      ],
+      [
+       "Impact",
+       "Impact"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "fett",
+     "l": "Fett",
+     "d": true,
+     "art": "ja"
+    }
+   ]
+  },
+  "gewinde": {
+   "n": "Gewinde",
+   "i": "M8 3h8M7 6l10 3M7 10l10 3M7 14l10 3M8 21h8M7 5v14M17 5v14",
+   "lage": 1,
+   "f": [
+    {
+     "k": "d",
+     "l": "Nenn-Ø",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "s",
+     "l": "Steigung",
+     "d": "2.5",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "l",
+     "l": "Länge",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "innen",
+     "l": "Innengewinde (zum Abziehen)",
+     "d": false,
+     "art": "ja"
+    },
+    {
+     "k": "spiel",
+     "l": "Spiel je Seite",
+     "d": "0.25",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "innen",
+      "ja": true
+     }
+    }
+   ],
+   "info": "Mit einem Gewinde wird der Körper zum Netz. Runden, Fasen und Aushöhlen deshalb vorher erledigen."
+  },
+  "pfad": {
+   "n": "Rohr entlang Pfad",
+   "i": "M4 20V10a5 5 0 015-5h11M9 20V11a1 1 0 011-1h10",
+   "lage": 1,
+   "f": [
+    {
+     "k": "profil",
+     "l": "Profil",
+     "d": "kreis",
+     "o": [
+      [
+       "kreis",
+       "Rund"
+      ],
+      [
+       "rechteck",
+       "Rechteck"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "d",
+     "l": "Durchmesser",
+     "d": "8",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "profil",
+      "nicht": [
+       "rechteck"
+      ]
+     }
+    },
+    {
+     "k": "b",
+     "l": "Breite",
+     "d": "8",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "profil",
+      "in": [
+       "rechteck"
+      ]
+     }
+    },
+    {
+     "k": "h",
+     "l": "Höhe",
+     "d": "5",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "profil",
+      "in": [
+       "rechteck"
+      ]
+     }
+    },
+    {
+     "k": "wand",
+     "l": "Wand (0 = voll)",
+     "d": "0",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "r",
+     "l": "Biegeradius",
+     "d": "10",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "punkte",
+     "l": "Punkte",
+     "art": "pfad",
+     "d": [
+      [
+       "0",
+       "0",
+       "0"
+      ],
+      [
+       "0",
+       "0",
+       "30"
+      ],
+      [
+       "30",
+       "0",
+       "30"
+      ]
+     ]
+    }
+   ]
+  },
+  "uebergang": {
+   "n": "Übergang",
+   "i": "M3 20h18l-5-15H8zM8 5h8",
+   "lage": 1,
+   "f": [
+    {
+     "k": "f1",
+     "l": "Unten",
+     "d": "rechteck",
+     "o": [
+      [
+       "rechteck",
+       "Rechteck"
+      ],
+      [
+       "kreis",
+       "Kreis"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "b1",
+     "l": "Breite / Ø unten",
+     "d": "40",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "t1",
+     "l": "Tiefe unten",
+     "d": "30",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "f1",
+      "nicht": [
+       "kreis"
+      ]
+     }
+    },
+    {
+     "k": "r1",
+     "l": "Eckradius unten",
+     "d": "4",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "f1",
+      "nicht": [
+       "kreis"
+      ]
+     }
+    },
+    {
+     "k": "f2",
+     "l": "Oben",
+     "d": "kreis",
+     "o": [
+      [
+       "rechteck",
+       "Rechteck"
+      ],
+      [
+       "kreis",
+       "Kreis"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "b2",
+     "l": "Breite / Ø oben",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "t2",
+     "l": "Tiefe oben",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "f2",
+      "nicht": [
+       "kreis"
+      ]
+     }
+    },
+    {
+     "k": "r2",
+     "l": "Eckradius oben",
+     "d": "4",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "f2",
+      "nicht": [
+       "kreis"
+      ]
+     }
+    },
+    {
+     "k": "h",
+     "l": "Höhe",
+     "d": "25",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "vx",
+     "l": "Versatz x",
+     "d": "0",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "vy",
+     "l": "Versatz y",
+     "d": "0",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "import": {
+   "n": "Importierte Datei",
+   "i": "M12 3v11M8 10l4 4 4-4M4 17v3h16v-3",
+   "lage": 1,
+   "f": [
+    {
+     "k": "datei",
+     "l": "Datei",
+     "d": "",
+     "art": "fest"
+    },
+    {
+     "k": "s",
+     "l": "Maßstab",
+     "d": "1",
+     "e": "×",
+     "art": "zahl"
+    }
+   ],
+   "vor": {
+    "teil": ""
+   }
+  },
+  "code": {
+   "n": "Python-Code",
+   "i": "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16",
+   "lage": 1,
+   "f": [
+    {
+     "k": "code",
+     "l": "build123d-Code",
+     "art": "code",
+     "d": "# Projekt-Parameter sind direkt verfügbar.\n# Am Ende muss „teil“ gesetzt sein.\nteil = extrude(RectangleRounded(40, 20, 4), 5)\nteil -= [o * Cylinder(2.25, 20) for o in GridLocations(24, 0, 2, 1)]\n"
+    }
+   ]
+  },
+  "loch": {
+   "n": "Loch",
+   "i": "M12 4a8 8 0 100 16 8 8 0 000-16M12 9a3 3 0 100 6 3 3 0 000-6",
+   "lage": 1,
+   "f": [
+    {
+     "k": "ziel",
+     "l": "Körper",
+     "d": "",
+     "art": "ziel"
+    },
+    {
+     "k": "norm",
+     "l": "Schraube",
+     "art": "norm",
+     "d": ""
+    },
+    {
+     "k": "art",
+     "l": "Form",
+     "d": "glatt",
+     "o": [
+      [
+       "glatt",
+       "Glatt"
+      ],
+      [
+       "senk",
+       "Senkkopf"
+      ],
+      [
+       "zylinder",
+       "Zylinderkopf"
+      ],
+      [
+       "mutter",
+       "Mutternfalle"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "d",
+     "l": "Loch-Ø",
+     "d": "4.5",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "dk",
+     "l": "Kopf-Ø",
+     "d": "9",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "art",
+      "in": [
+       "senk",
+       "zylinder",
+       "mutter"
+      ]
+     }
+    },
+    {
+     "k": "tk",
+     "l": "Kopftiefe",
+     "d": "4",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "art",
+      "in": [
+       "zylinder",
+       "mutter"
+      ]
+     }
+    },
+    {
+     "k": "tiefe",
+     "l": "Tiefe (0 = durch)",
+     "d": "0",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "nx",
+     "l": "Anzahl x",
+     "d": "1",
+     "e": "",
+     "art": "zahl"
+    },
+    {
+     "k": "ax",
+     "l": "Abstand x",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "nx",
+      "nicht": [
+       "1"
+      ]
+     }
+    },
+    {
+     "k": "ny",
+     "l": "Anzahl y",
+     "d": "1",
+     "e": "",
+     "art": "zahl"
+    },
+    {
+     "k": "ay",
+     "l": "Abstand y",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "ny",
+      "nicht": [
+       "1"
+      ]
+     }
+    }
+   ]
+  },
+  "rundung": {
+   "n": "Runden",
+   "i": "M4 20V12a8 8 0 018-8h8M4 4h3M4 4v3",
+   "f": [
+    {
+     "k": "ziel",
+     "l": "Körper",
+     "d": "",
+     "art": "ziel"
+    },
+    {
+     "k": "wahl",
+     "l": "Kanten",
+     "d": "punkte",
+     "o": [
+      [
+       "punkte",
+       "Angeklickte"
+      ],
+      [
+       "senkrecht",
+       "Alle senkrechten"
+      ],
+      [
+       "oben",
+       "Umriss oben"
+      ],
+      [
+       "unten",
+       "Umriss unten"
+      ],
+      [
+       "alle",
+       "Alle"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "punkte",
+     "art": "anzahl",
+     "l": "Gewählt",
+     "d": [],
+     "wenn": {
+      "k": "wahl",
+      "in": [
+       "punkte"
+      ]
+     }
+    },
+    {
+     "k": "r",
+     "l": "Radius",
+     "d": "2",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "fase": {
+   "n": "Fase",
+   "i": "M4 20V11l7-7h9M4 4h3M4 4v3",
+   "f": [
+    {
+     "k": "ziel",
+     "l": "Körper",
+     "d": "",
+     "art": "ziel"
+    },
+    {
+     "k": "wahl",
+     "l": "Kanten",
+     "d": "punkte",
+     "o": [
+      [
+       "punkte",
+       "Angeklickte"
+      ],
+      [
+       "senkrecht",
+       "Alle senkrechten"
+      ],
+      [
+       "oben",
+       "Umriss oben"
+      ],
+      [
+       "unten",
+       "Umriss unten"
+      ],
+      [
+       "alle",
+       "Alle"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "punkte",
+     "art": "anzahl",
+     "l": "Gewählt",
+     "d": [],
+     "wenn": {
+      "k": "wahl",
+      "in": [
+       "punkte"
+      ]
+     }
+    },
+    {
+     "k": "r",
+     "l": "Breite",
+     "d": "1",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "aushoehlen": {
+   "n": "Aushöhlen",
+   "i": "M4 5v15h16V5M8 5v11h8V5M4 5h4M16 5h4",
+   "f": [
+    {
+     "k": "ziel",
+     "l": "Körper",
+     "d": "",
+     "art": "ziel"
+    },
+    {
+     "k": "w",
+     "l": "Wandstärke",
+     "d": "2",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "zu",
+     "l": "Rundum geschlossen",
+     "d": false,
+     "art": "ja"
+    },
+    {
+     "k": "punkte",
+     "art": "anzahl",
+     "l": "Offene Flächen",
+     "d": [],
+     "leer": "oberste Fläche",
+     "wenn": {
+      "k": "zu",
+      "ja": false
+     }
+    }
+   ]
+  },
+  "ziehen": {
+   "n": "Drücken/Ziehen",
+   "i": "M4 14h16v6H4zM12 11V3M9 6l3-3 3 3",
+   "f": [
+    {
+     "k": "ziel",
+     "l": "Körper",
+     "d": "",
+     "art": "ziel"
+    },
+    {
+     "k": "punkte",
+     "art": "anzahl",
+     "l": "Flächen",
+     "d": []
+    },
+    {
+     "k": "a",
+     "l": "Abstand (− = hinein)",
+     "d": "5",
+     "e": "mm",
+     "art": "zahl"
+    }
+   ]
+  },
+  "muster": {
+   "n": "Reihe / Raster",
+   "i": "M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z",
+   "f": [
+    {
+     "k": "quelle",
+     "l": "Vorlage",
+     "d": "",
+     "art": "quelle"
+    },
+    {
+     "k": "nx",
+     "l": "Anzahl x",
+     "d": "3",
+     "e": "",
+     "art": "zahl"
+    },
+    {
+     "k": "ax",
+     "l": "Abstand x",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "ny",
+     "l": "Anzahl y",
+     "d": "1",
+     "e": "",
+     "art": "zahl"
+    },
+    {
+     "k": "ay",
+     "l": "Abstand y",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "nz",
+     "l": "Anzahl z",
+     "d": "1",
+     "e": "",
+     "art": "zahl"
+    },
+    {
+     "k": "az",
+     "l": "Abstand z",
+     "d": "20",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "einzeln",
+     "l": "Als einzelne Körper",
+     "d": false,
+     "art": "ja"
+    }
+   ]
+  },
+  "kreismuster": {
+   "n": "Kreismuster",
+   "i": "M12 3a2 2 0 100 4 2 2 0 000-4M19 14a2 2 0 100 4 2 2 0 000-4M5 14a2 2 0 100 4 2 2 0 000-4M15 5.5a8 8 0 014.5 6M9 5.5a8 8 0 00-4.5 6M8 19a8 8 0 008 0",
+   "f": [
+    {
+     "k": "quelle",
+     "l": "Vorlage",
+     "d": "",
+     "art": "quelle"
+    },
+    {
+     "k": "n",
+     "l": "Anzahl",
+     "d": "6",
+     "e": "",
+     "art": "zahl"
+    },
+    {
+     "k": "achse",
+     "l": "Drehachse",
+     "d": "z",
+     "o": [
+      [
+       "x",
+       "x"
+      ],
+      [
+       "y",
+       "y"
+      ],
+      [
+       "z",
+       "z"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "w",
+     "l": "Winkel gesamt",
+     "d": "360",
+     "e": "°",
+     "art": "zahl"
+    },
+    {
+     "k": "cx",
+     "l": "Mitte x",
+     "d": "0",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "cy",
+     "l": "Mitte y",
+     "d": "0",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "cz",
+     "l": "Mitte z",
+     "d": "0",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "einzeln",
+     "l": "Als einzelne Körper",
+     "d": false,
+     "art": "ja"
+    }
+   ]
+  },
+  "spiegeln": {
+   "n": "Spiegeln",
+   "i": "M12 3v18M9 7l-6 10h6zM15 7l6 10h-6z",
+   "f": [
+    {
+     "k": "quelle",
+     "l": "Vorlage",
+     "d": "",
+     "art": "quelle"
+    },
+    {
+     "k": "ebene",
+     "l": "Richtung",
+     "d": "YZ",
+     "o": [
+      [
+       "YZ",
+       "links / rechts"
+      ],
+      [
+       "XZ",
+       "vorne / hinten"
+      ],
+      [
+       "XY",
+       "oben / unten"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "o",
+     "l": "Ebene bei",
+     "d": "0",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "ersetzen",
+     "l": "Original ersetzen",
+     "d": false,
+     "art": "ja"
+    },
+    {
+     "k": "einzeln",
+     "l": "Als eigener Körper",
+     "d": false,
+     "art": "ja",
+     "wenn": {
+      "k": "ersetzen",
+      "ja": false
+     }
+    }
+   ]
+  },
+  "verschieben": {
+   "n": "Verschieben / Drehen",
+   "i": "M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3",
+   "lage": 1,
+   "f": [
+    {
+     "k": "ziel",
+     "l": "Körper",
+     "d": "",
+     "art": "ziel"
+    },
+    {
+     "k": "s",
+     "l": "Maßstab",
+     "d": "1",
+     "e": "×",
+     "art": "zahl"
+    },
+    {
+     "k": "kopie",
+     "l": "Kopie erzeugen",
+     "d": false,
+     "art": "ja"
+    }
+   ]
+  },
+  "schneiden": {
+   "n": "Durchschneiden",
+   "i": "M3 12h18M6 9V4h12v5M6 15v5h12v-5",
+   "f": [
+    {
+     "k": "ziel",
+     "l": "Körper",
+     "d": "",
+     "art": "ziel"
+    },
+    {
+     "k": "ebene",
+     "l": "Schnitt trennt",
+     "d": "XY",
+     "o": [
+      [
+       "YZ",
+       "links / rechts"
+      ],
+      [
+       "XZ",
+       "vorne / hinten"
+      ],
+      [
+       "XY",
+       "oben / unten"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "o",
+     "l": "Schnitt bei",
+     "d": "10",
+     "e": "mm",
+     "art": "zahl"
+    },
+    {
+     "k": "behalten",
+     "l": "Behalten",
+     "d": "beide",
+     "o": [
+      [
+       "beide",
+       "Beide Teile"
+      ],
+      [
+       "oben",
+       "Oben / rechts / hinten"
+      ],
+      [
+       "unten",
+       "Unten / links / vorne"
+      ]
+     ],
+     "art": "wahl"
+    }
+   ]
+  },
+  "verbinden": {
+   "n": "Körper kombinieren",
+   "i": "M9 4a6 6 0 100 12A6 6 0 009 4M15 8a6 6 0 100 12 6 6 0 000-12",
+   "f": [
+    {
+     "k": "ziel",
+     "l": "Körper",
+     "d": "",
+     "art": "ziel"
+    },
+    {
+     "k": "werkzeug",
+     "l": "mit Körper",
+     "d": "",
+     "art": "ziel"
+    },
+    {
+     "k": "op",
+     "l": "Art",
+     "d": "plus",
+     "o": [
+      [
+       "plus",
+       "Vereinen"
+      ],
+      [
+       "minus",
+       "Abziehen"
+      ],
+      [
+       "schnitt",
+       "Schnittmenge"
+      ]
+     ],
+     "art": "wahl"
+    },
+    {
+     "k": "spiel",
+     "l": "Spiel rundum",
+     "d": "0",
+     "e": "mm",
+     "art": "zahl",
+     "wenn": {
+      "k": "op",
+      "in": [
+       "minus"
+      ]
+     }
+    },
+    {
+     "k": "behalten",
+     "l": "Zweiten Körper behalten",
+     "d": false,
+     "art": "ja"
+    }
+   ]
+  },
+  "auflegen": {
+   "n": "Auf Fläche legen",
+   "i": "M3 20h18M6 16l3-10 11 3-3 7z",
+   "f": [
+    {
+     "k": "ziel",
+     "l": "Körper",
+     "d": "",
+     "art": "ziel"
+    }
+   ],
+   "vor": {
+    "n": [
+     0,
+     0,
+     -1
+    ],
+    "punkte": []
+   }
+  },
+  "loeschen": {
+   "n": "Körper entfernen",
+   "i": "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+   "f": [
+    {
+     "k": "ziel",
+     "l": "Körper",
+     "d": "",
+     "art": "ziel"
+    }
+   ]
+  }
+ },
+ "grund": [
+  "skizze",
+  "quader",
+  "zylinder",
+  "rohr",
+  "kegel",
+  "kugel",
+  "torus",
+  "prisma",
+  "keil",
+  "text",
+  "gewinde",
+  "pfad",
+  "uebergang",
+  "import",
+  "code"
+ ],
+ "norm": {
+  "M3": {
+   "d": 3.4,
+   "sw": 5.7,
+   "m": 2.6,
+   "zk": 6,
+   "zh": 3.2,
+   "sk": 6.7
+  },
+  "M4": {
+   "d": 4.5,
+   "sw": 7.2,
+   "m": 3.4,
+   "zk": 7.5,
+   "zh": 4.2,
+   "sk": 9
+  },
+  "M5": {
+   "d": 5.5,
+   "sw": 8.2,
+   "m": 4.9,
+   "zk": 9,
+   "zh": 5.2,
+   "sk": 11.2
+  },
+  "M6": {
+   "d": 6.6,
+   "sw": 10.2,
+   "m": 5.4,
+   "zk": 10.5,
+   "zh": 6.2,
+   "sk": 13.4
+  }
+ }
+}

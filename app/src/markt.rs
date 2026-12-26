@@ -1,0 +1,64 @@
+//! MakerWorld-Reiter: die echte Webseite in Chromium, das als eigenes Programm (markt/) läuft und nur startet, wenn der Reiter offen ist.
+//! Das Studio liest dort nichts aus und klickt nichts an. Es übernimmt nur Dateien, die der Nutzer selbst heruntergeladen hat.
+use crate::{s, stil::{self, farben, knopf, nur}, symbole as sy, Modus, Studio};
+use eframe::egui::*;
+use serde_json::{json, Value};
+use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::{Child, ChildStdin, Command, Stdio}, sync::mpsc::{channel, Receiver}};
+pub const START: &str = "https://makerworld.com/";
+pub struct Lauf { kind: Child, ein: Option<ChildStdin>, aus: Receiver<Value> }
+#[derive(Default)] pub struct Markt { pub lauf: Option<Lauf>, pub lage: Option<[i32; 6]>, pub url: String, pub stand: (bool, bool, bool), pub infos: Vec<(String, Option<String>)>, /** Projekt, aus dem der Nutzer kam */ pub von: Option<(String, String)>, pub hwnd: isize, pub probe: Option<String>, pub test: bool, pub fehler: String, pub gestartet: u32 }
+impl Markt {
+    fn programm() -> Option<PathBuf> { let p = std::env::var_os("STUDIO_MARKT").map(PathBuf::from).or_else(|| Some(std::env::current_exe().ok()?.parent()?.join("markt").join("markt.exe")))?; p.exists().then_some(p) }
+    fn sende(&mut self, v: Value) { if let Some(e) = self.lauf.as_mut().and_then(|l| l.ein.as_mut()) { let _ = writeln!(e, "{v}").and_then(|_| e.flush()); } }
+    pub fn start(&self) -> String { self.probe.clone().unwrap_or(START.into()) }
+    fn beginne(&mut self, ctx: &Context, l: [i32; 6]) {
+        let Some(p) = Self::programm() else { return }; let profil = crate::eigen().join(if self.test { "chromium-test" } else { "chromium" }); let _ = std::fs::create_dir_all(&profil);
+        let Ok(mut k) = Command::new(&p).current_dir(p.parent().unwrap()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { self.fehler = "Chromium lässt sich nicht starten.".into(); return };
+        let (tx, rx) = channel(); let (aus, c) = (k.stdout.take().unwrap(), ctx.clone()); std::thread::spawn(move || { for z in BufReader::new(aus).lines().map_while(Result::ok) { if let Ok(v) = serde_json::from_str::<Value>(&z) { if tx.send(v).is_err() { break } c.request_repaint() } } let _ = tx.send(json!({"art": "tot"})); c.request_repaint() });
+        let ein = k.stdin.take(); self.gestartet += 1; self.lauf = Some(Lauf { kind: k, ein, aus: rx }); if self.url.is_empty() { self.url = self.start() }
+        self.sende(json!({"hwnd": self.hwnd, "x": l[0], "y": l[1], "b": l[2], "h": l[3], "url": self.url, "profil": profil, "probe": self.probe})); self.lage = Some(l);
+    }
+    pub fn auf(&mut self, u: String) { self.url = u.clone(); self.sende(json!({"tu": "url", "url": u})) }
+    /// Ansicht wegnehmen, solange etwas darüber liegt oder ein anderer Bereich offen ist
+    pub fn weg(&mut self) { if self.lage.take().is_some() { self.sende(json!({"tu": "weg"})); fokus(self.hwnd) } }
+    /// Seite schließen und kurz warten, damit die Anmeldung gesichert wird
+    pub fn ende(&mut self) { if let Some(mut l) = self.lauf.take() { drop(l.ein.take()); for _ in 0..120 { if !matches!(l.kind.try_wait(), Ok(None)) { return } std::thread::sleep(std::time::Duration::from_millis(50)) } let _ = l.kind.kill(); } }
+}
+/// Tastatur zurück an die App: das Fenster von Chromium gehört einem anderen Programm
+fn fokus(h: isize) { #[link(name = "user32")] extern "system" { fn SetFocus(h: isize) -> isize; } if h != 0 { unsafe { SetFocus(h); } } }
+fn oeffne_programm(u: &str) { let _ = Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", u]).spawn(); }
+impl Studio {
+    /// Zu einer Modellseite: aus einem Projekt heraus merkt sich das Studio den Rückweg
+    pub fn markt_auf(&mut self, link: String) {
+        self.verwerfen(move |st| st.sichere_dann(move |st| { let von = st.id.clone().map(|i| { let n = if st.ist_code() { s(&st.w.code, "name") } else { s(&st.doc, "name") }; let n = if n.is_empty() { i.clone() } else { n.to_owned() }; (i, n) }); if st.id.is_some() || st.datei.is_object() { st.schliesse_projekt() } 
+            if !link.is_empty() { st.markt.auf(link) } st.markt.von = von; st.modus = Modus::Markt }))
+    }
+    fn markt_da(&mut self, t: String, projekt: Option<String>) { if self.modus != Modus::Markt { if projekt.is_some() { self.melde(t.clone()) } else { self.fehler(t.clone()) } } self.markt.infos.insert(0, (t, projekt)); self.markt.infos.truncate(4) }
+    pub fn markt_meldungen(&mut self) {
+        let Some(l) = &self.markt.lauf else { return }; let neu: Vec<Value> = l.aus.try_iter().collect();
+        for m in neu { match s(&m, "art") {
+            "seite" => { self.markt.url = s(&m, "url").into(); self.markt.fehler.clear() } "stand" => self.markt.stand = (m["laedt"] == true, m["zurueck"] == true, m["vor"] == true), "laedt" => self.melde(format!("„{}“ wird heruntergeladen …", s(&m, "name"))), "fehler" => self.markt.fehler = s(&m, "text").into(),
+            "tot" => { self.markt.lauf = None; self.markt.lage = None; if self.markt.gestartet > 3 { self.markt.fehler = "Chromium wurde mehrmals beendet.".into() } }
+            "extern" => { let u = s(&m, "url").to_owned(); if u.starts_with("bambustudio:") { self.frage("In Bambu Studio öffnen?", "Die Seite möchte dieses Modell direkt an Bambu Studio übergeben. Es landet dann nicht im Studio.", "Öffnen", false, move |_| oeffne_programm(&u)) } else if u.starts_with("https://") || u.starts_with("http://") { self.ctx.open_url(OpenUrl::new_tab(u)) } }
+            "datei" => { let p = s(&m, "pfad").to_owned(); let name = p.rsplit('\\').next().unwrap_or("").to_owned(); if m["gut"] != true { self.markt_da(format!("„{name}“ wurde nicht heruntergeladen."), None); continue }
+                self.d.ruf("download", json!({"pfad": p, "link": m["link"]}), |st, r| match r { Ok(r) if r["fehler"].is_string() => { let t = format!("{}.", s(&r, "fehler").trim_end_matches('.')); st.markt_da(t, None) } Ok(r) => { let p = s(&r, "projekt").to_owned(); let t = if r["neu"] == true { format!("„{p}“ liegt jetzt in „Meine Modelle“.") } else { format!("Zu „{p}“ hinzugefügt.") }; st.markt_da(t, Some(p)) } Err(e) => st.markt_da(e, None) }) }
+            _ => {} } }
+    }
+    pub fn markt_knoepfe(&mut self, ui: &mut Ui) {
+        // von rechts nach links
+        if nur(sy::RAUS, "Im Browser öffnen").zeig(ui).clicked() { let u = if self.markt.url.is_empty() { self.markt.start() } else { self.markt.url.clone() }; self.ctx.open_url(OpenUrl::new_tab(u)); self.api("markt_warten", json!({}), |st, _| st.melde("Downloads aus dem Browser übernimmt das Studio auch.")) }
+        if self.markt.lauf.is_none() { return } let (_, z, v) = self.markt.stand;
+        if nur(sy::HAUS, "Startseite von MakerWorld").zeig(ui).clicked() { let u = self.markt.start(); self.markt.auf(u) } if nur(sy::NEU, "Neu laden").zeig(ui).clicked() { self.markt.sende(json!({"tu": "neu"})) } if nur(sy::WEITER, "Seite vor").aus(!v).zeig(ui).clicked() { self.markt.sende(json!({"tu": "vor"})) } if nur(sy::PFEIL_LINKS, "Seite zurück").aus(!z).zeig(ui).clicked() { self.markt.sende(json!({"tu": "zurueck"})) }
+    }
+    pub fn zeig_markt(&mut self, ui: &mut Ui, verdeckt: bool) {
+        let f = farben(ui.ctx()); let mut weg = None; let mut auf = None; let fehler = self.markt.fehler.clone();
+        if !fehler.is_empty() { Frame::new().fill(f.hauch).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| ui.horizontal(|ui| { stil::text(ui, &fehler, stil::normal(14.0), f.rot); stil::rechts(ui, |ui| if knopf(None, "Nochmal versuchen").zeig(ui).clicked() { self.markt.fehler.clear(); self.markt.gestartet = 0; if self.markt.lauf.is_some() { self.markt.sende(json!({"tu": "neu"})) } }) })); }
+        for (i, (t, p)) in self.markt.infos.iter().enumerate() { Frame::new().fill(f.hauch).inner_margin(Margin::symmetric(14, 8)).show(ui, |ui| ui.horizontal(|ui| stil::rechts(ui, |ui| { if knopf(None, "Ausblenden").still().zeig(ui).clicked() { weg = Some(i) } if let Some(p) = p { if knopf(None, "Öffnen").haupt().zeig(ui).clicked() { auf = Some(p.clone()) } } ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, t, stil::normal(14.0), if p.is_some() { f.tinte } else { f.rot })); }))); }
+        if let Some(i) = weg { self.markt.infos.remove(i); } if let Some(p) = auf { self.markt.von = None; self.oeffne(&p); return }
+        if Markt::programm().is_none() { ui.vertical_centered(|ui| { ui.add_space(ui.available_height() * 0.3); stil::h1(ui, "MakerWorld im Browser"); stil::text(ui, "Der eingebaute Browser fehlt in dieser Installation. Such dir das Modell im Browser aus und lade es herunter. Es erscheint dann von selbst hier als Projekt.", stil::normal(14.0), f.tinte); ui.add_space(8.0); if knopf(None, "MakerWorld öffnen").haupt().zeig(ui).clicked() { let u = if self.markt.url.is_empty() { START.into() } else { self.markt.url.clone() }; self.ctx.open_url(OpenUrl::new_tab(u)); self.api("markt_warten", json!({}), |st, _| st.melde("Das Studio wartet eine Stunde lang auf neue Downloads.")) } }); return }
+        let r = ui.available_rect_before_wrap(); if self.markt.lauf.is_none() { ui.painter().text(r.center(), Align2::CENTER_CENTER, if self.markt.fehler.is_empty() { "MakerWorld wird geladen …" } else { "" }, stil::normal(14.0), f.leise); }
+        let q = ui.ctx().pixels_per_point(); let o = ui.ctx().input(|i| i.viewport().inner_rect).map_or(pos2(0.0, 0.0), |r| r.min); let l = [r.left() * q, r.top() * q, r.width() * q, r.height() * q, o.x * q, o.y * q].map(|x| x.round() as i32);
+        if verdeckt { return self.markt.weg() } if l[2] < 2 || l[3] < 2 { return } if self.markt.lauf.is_none() { if self.markt.fehler.is_empty() && self.markt.hwnd != 0 { let c = ui.ctx().clone(); self.markt.beginne(&c, l) } return }
+        if self.markt.lage != Some(l) { let neu = self.markt.lage.is_none(); self.markt.lage = Some(l); self.markt.sende(json!({"tu": "lage", "x": l[0], "y": l[1], "b": l[2], "h": l[3], "fokus": neu})) }
+    }
+}

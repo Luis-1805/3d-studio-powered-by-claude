@@ -1,5 +1,5 @@
 """Claude im Studio: startet das Claude-Programm (Claude Code) je Nachricht im Hintergrund und gibt ihm nur die Studio-Werkzeuge (mcp_studio.py).
-Kein Zugriff auf Shell oder Dateien. Anmelden muss sich der Nutzer selbst in Claude Code; das Studio bietet keine Anmeldung an und sieht keine Zugangsdaten."""
+Kein Zugriff auf Shell oder Dateien. Es gilt die Anmeldung des Nutzers in Claude Code; das Studio sieht keine Zugangsdaten."""
 import urllib.parse, base64, datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, threading, time
 import uuid, orte, versionen
 HIER = os.path.dirname(os.path.abspath(__file__)); HEIM = os.path.expanduser("~"); LEISE = 0x08000000 if os.name == "nt" else 0
@@ -121,7 +121,7 @@ def dazu(i, **e):
         if i not in LAUF: raise ValueError("Das geht nur im Studio-Chat")
         LAUF[i]["v"]["verlauf"].append({"wer": "claude", "zeit": time.time(), **e})
 
-def senden(i, d, port, art, text, kontext="", bilder=(), modell="", aufwand="", antwort=None, melden=lambda *a: None, fertig=lambda *a: None):
+def senden(i, d, daten, art, text, kontext="", bilder=(), modell="", aufwand="", antwort=None, melden=lambda *a: None, fertig=lambda *a: None):
     st = status()
     if not st["da"]: raise ValueError("Das Claude-Programm wurde auf diesem PC nicht gefunden")
     if not st["angemeldet"] and not status(True)["angemeldet"]: raise ValueError("Bitte zuerst in Claude Code anmelden")
@@ -132,7 +132,7 @@ def senden(i, d, port, art, text, kontext="", bilder=(), modell="", aufwand="", 
         v = verlauf(d); f = next((e for e in v["verlauf"] if antwort and e.get("fid") == antwort.get("fid") and "antwort" not in e), None)
         if f: f["antwort"] = [[str(w)[:300] for w in x] for x in antwort["wahl"]][:len(f["fragen"])]
         v["modell"] = modell; v["aufwand"] = aufwand; v["verlauf"].append({"wer": "du", "text": text, "bilder": len(bilder), "bilddateien": [bild_ablegen(d, base64.b64decode(b), {"image/png": "png", "image/webp": "webp"}.get(m, "jpg")) for m, b in bilder], "zeit": time.time()}); LAUF[i] = l = {"v": v, "p": None, "stopp": False}
-    _sichere(d, v); threading.Thread(target=_lauf, args=(i, d, port, art, l, text, kontext, bilder, (modell, aufwand), melden, fertig), daemon=True).start()
+    _sichere(d, v); threading.Thread(target=_lauf, args=(i, d, daten, art, l, text, kontext, bilder, (modell, aufwand), melden, fertig), daemon=True).start()
 
 def stoppen(i):
     with schloss: l = LAUF.get(i)
@@ -142,12 +142,12 @@ def stoppen(i):
 def _ende(p):
     if p.poll() is None: subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=LEISE) if os.name == "nt" else p.kill()
 
-def _lauf(i, d, port, art, l, text, kontext, bilder, modell, melden, fertig):
+def _lauf(i, d, daten, art, l, text, kontext, bilder, modell, melden, fertig):
     v = l["v"]; ver = v["verlauf"]; ab = len(ver)
     def sag(**e): ver.append({"wer": "claude", "zeit": time.time(), **e})
     try:
         for versuch in (0, 1):
-            f = _einmal(i, d, port, art, l, text, kontext, bilder, modell, melden, sag)
+            f = _einmal(i, d, daten, art, l, text, kontext, bilder, modell, melden, sag)
             if f == "sitzung" and versuch == 0: v["sitzung"] = None; kontext = "Der frühere Chatverlauf ist nicht mehr verfügbar. Lies zuerst das Projekt.\n" + kontext; continue
             break
         if l["stopp"]: sag(art="info", text="Angehalten. Bereits gesicherte Änderungen bleiben.")
@@ -171,12 +171,12 @@ def _titel(b):
     if n == "WebFetch": return ("Webseite gelesen: " + (urllib.parse.urlsplit(str(e.get("url", ""))).hostname or ""))[:200]
     return str(e.get("notiz") or e.get("titel") or "")[:200]
 
-def _einmal(i, d, port, art, l, text, kontext, bilder, modell, melden, sag):
+def _einmal(i, d, daten, art, l, text, kontext, bilder, modell, melden, sag):
     v, ver = l["v"], l["v"]["verlauf"]; ort = os.path.join(os.path.dirname(d), "_cache", "claude"); os.makedirs(ort, exist_ok=True)
     sp = os.path.join(ort, re.sub(r"\W", "_", i) + ".md")
     with open(sp, "w", encoding="utf-8") as f: f.write(anleitung(art, d))
     py = os.path.join(os.path.dirname(sys.executable), "python.exe") if sys.executable.lower().endswith("pythonw.exe") else sys.executable
-    mcp = json.dumps({"mcpServers": {"studio": {"command": py, "args": [os.path.join(HIER, "mcp_studio.py"), "--port", str(port), *(["--ablage"] if art == "ablage" else ["--projekt", i, *(["--code"] if art == "code" else [])])]}}})
+    mcp = json.dumps({"mcpServers": {"studio": {"command": py, "args": [os.path.join(HIER, "mcp_studio.py"), "--daten", daten, *(["--ablage"] if art == "ablage" else ["--projekt", i, *(["--code"] if art == "code" else [])])]}}})
     werk = {"code": "Read,Edit,Write,Glob,Grep,WebSearch,WebFetch", "ablage": ""}.get(art, "WebSearch,WebFetch")      # Dateiwerkzeuge gelten nur im Quellordner (--restricted, Arbeitsordner); Internet in allen Projekten
     a = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--restricted", "--tools", werk, "--allowedTools", "mcp__studio" + ("," + werk if werk else ""), "--disallowedTools", ",".join(f"WebFetch(domain:{d})" for d in GESPERRT), "--permission-mode", "dontAsk",
          "--setting-sources", "", "--strict-mcp-config", "--mcp-config", mcp, "--system-prompt-file", sp, "--disable-slash-commands"]

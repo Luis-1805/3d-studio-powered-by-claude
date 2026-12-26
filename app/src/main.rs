@@ -1,245 +1,197 @@
-//! 3D Studio Powered by Claude als Windows-Programm: eigenes Fenster (WebView2), startet den Python-Kern unsichtbar und hält ihn am Leben.
-//! Der Reiter „MakerWorld“ ist die echte Webseite in einer zweiten, unabhängigen Ansicht. Die App führt dort kein Skript aus (außer Seite vor und zurück), liest nichts aus und klickt nichts an.
-//! Aufruf: "3D Studio Powered by Claude.exe" [--port 8387] [--daten <Ordner>] [--testzugang [9387]]
-#![windows_subsystem = "windows"]
-use std::{
-    ffi::OsStr, fs, io::{Read, Write}, net::{SocketAddr, TcpStream}, os::windows::{ffi::OsStrExt, process::CommandExt},
-    collections::HashMap, path::{Path, PathBuf}, process::Command, sync::atomic::{AtomicBool, Ordering}, thread, time::{Duration, Instant},
-};
-use tao::{
-    dpi::{PhysicalPosition, PhysicalSize}, event::{Event, WindowEvent}, event_loop::{ControlFlow, EventLoopBuilder},
-    platform::windows::IconExtWindows, window::{Icon, WindowBuilder},
-};
-use wry::{NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
+#![cfg_attr(not(test), windows_subsystem = "windows")]
+//! 3D Studio als Desktop-App. Oberfläche und 3D-Ansicht sind Rust, gerechnet wird im Python-Dienst (dienst.py) mit build123d.
+#![allow(dead_code)]
+mod akte; mod ansicht; mod bibliothek; mod bilder; mod chat; mod dialoge; mod dienst; mod druck; mod formel; mod greifer; mod markt; mod messen; mod netz; mod schritte; mod skizze; mod stil; mod symbole; mod testzugang; mod update; mod vorschau; mod werkstatt; mod zeichner;
+use ansicht::Ansicht;
+use dialoge::{Dialog, Meldung};
+use eframe::egui::{self, *};
+use serde_json::{json, Value};
+use std::{collections::{HashMap, HashSet}, rc::Rc, sync::mpsc::Receiver, time::{Duration, Instant}};
+use stil::{farben, knopf, nur};
+use symbole as sy;
 
-#[link(name = "kernel32")]
-extern "system" {
-    fn CreateMutexW(a: *const u8, eigen: i32, name: *const u16) -> isize;
-    fn CloseHandle(h: isize) -> i32;
-    fn GetLastError() -> u32;
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Modus { Bibliothek, Werkstatt, Ansicht, Markt }
+type Dateiwahl = (Receiver<Vec<String>>, Box<dyn FnOnce(&mut Studio, Vec<String>)>);
+pub struct Studio {
+    pub ctx: Context, pub d: dienst::Dienst, pub bilder: bilder::Bilder, pub a: Ansicht, pub modus: Modus, pub dialoge: Vec<Dialog>, pub meldungen: Vec<Meldung>, test: Option<testzugang::Testzugang>, test_an: Option<u16>,
+    pub bib: Value, pub filter: String, pub suche: String, pub kopien: bool, pub wahl: Option<HashSet<String>>, pub neu_text: String, pub vorlagen: Vec<Value>, pub vorschau: HashMap<String, Option<String>>, pub malen: Vec<String>, pub malt: bool,
+    pub id: Option<String>, pub datei: Value, pub claude: Value, pub laedt: Option<String>, schliesst: bool, pub gl: Option<std::sync::Arc<eframe::glow::Context>>,
+    pub doc: Value, /** Stand am Anfang des Bildes, daran erkennt das Studio Änderungen */ pub basis: Value, pub w: werkstatt::Werk, pub skizze: Option<skizze::Skizze>, pub chat: chat::Chat, pub gross: Option<chat::Gross>, pub bchat: bool, pub taten: Vec<werkstatt::Tat>, pub nach_sichern: Vec<werkstatt::Tat>, spaeter: Vec<(Instant, werkstatt::Tat)>, pub gewaehlt: Option<Dateiwahl>, pub mehrzeilig: bool,
+    pub kat: (String, Rc<Value>), pub drucker: Value, pub export_warte: Option<(String, String)>, pub akte_merk: Option<(String, String)>, pub name_merk: Option<(String, String)>, neu_starten: Option<bool>, daten: Option<String>, fenster: Option<[f32; 5]>, gestartet: Instant, pub markt: markt::Markt, pub upd: update::Upd,
 }
-#[link(name = "user32")]
-extern "system" {
-    fn FindWindowW(klasse: *const u16, titel: *const u16) -> isize;
-    fn ShowWindow(w: isize, wie: i32) -> i32;
-    fn IsIconic(w: isize) -> i32;
-    fn SetForegroundWindow(w: isize) -> i32;
-}
-#[link(name = "shell32")]
-extern "system" {
-    fn ShellExecuteW(w: isize, tat: *const u16, datei: *const u16, arg: *const u16, ort: *const u16, wie: i32) -> isize;
-}
-const NAME: &str = "3D Studio Powered by Claude";
-fn weit(t: &str) -> Vec<u16> { OsStr::new(t).encode_wide().chain([0]).collect() }
+/// Kurze Zugriffe auf JSON-Felder
+pub fn s<'a>(v: &'a Value, k: &str) -> &'a str { v[k].as_str().unwrap_or("") }
+pub fn z(v: &Value, k: &str) -> f64 { v[k].as_f64().unwrap_or(0.0) }
+pub fn liste<'a>(v: &'a Value, k: &str) -> &'a [Value] { v[k].as_array().map_or(&[], |a| a.as_slice()) }
 
-enum Nachricht { Markt(String), MarktZu(String), LadeStart(PathBuf), LadeEnde(Option<PathBuf>, bool), Bereit, Fehler(String), Schliessen, Lebt, NochOffen, Testzugang, Nochmal }
-static ENDE: AtomicBool = AtomicBool::new(false);
-const OHNE_FENSTER: u32 = 0x0800_0000;
-
-/// Antwortet auf dem Port wirklich das Studio?
-fn laeuft(port: u16) -> bool {
-    let ort = SocketAddr::from(([127, 0, 0, 1], port));
-    let Ok(mut s) = TcpStream::connect_timeout(&ort, Duration::from_millis(400)) else { return false };
-    let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
-    if write!(s, "GET / HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").is_err() { return false }
-    let mut b = Vec::new();
-    let _ = s.take(4000).read_to_end(&mut b);
-    String::from_utf8_lossy(&b).contains("<title>3D Studio Powered by Claude")
+pub const NAME: &str = "3D Studio Powered by Claude";
+const ORDNER: &str = "3D-Studio-PbC";
+/// Fensterlage, Chromium-Profil: alles, was zum Programm gehört und nicht zu den Projekten
+pub fn eigen() -> std::path::PathBuf { let p = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join(ORDNER); let _ = std::fs::create_dir_all(&p); p }
+#[link(name = "user32")] extern "system" { fn FindWindowW(k: *const u16, t: *const u16) -> isize; fn SetForegroundWindow(h: isize) -> i32; fn ShowWindow(h: isize, n: i32) -> i32; fn IsIconic(h: isize) -> i32; }
+#[link(name = "kernel32")] extern "system" { fn CreateMutexW(a: *const u8, b: i32, n: *const u16) -> isize; fn GetLastError() -> u32; }
+/// Nur ein Fenster je Projektordner: ein zweiter Start holt das offene nach vorn
+fn schon_offen(titel: &str, daten: &str) -> bool {
+    let w = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>(); let k: String = daten.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+    unsafe { for i in 0..40 { let h = CreateMutexW(std::ptr::null(), 0, w(&format!("{ORDNER}_{k}")).as_ptr()); if GetLastError() != 183 { return false } let _ = h; #[link(name = "kernel32")] extern "system" { fn CloseHandle(h: isize) -> i32; } CloseHandle(h); let f = FindWindowW(std::ptr::null(), w(titel).as_ptr()); if f != 0 && i > 3 { if IsIconic(f) != 0 { ShowWindow(f, 9); } SetForegroundWindow(f); return true } std::thread::sleep(Duration::from_millis(250)) } } true
 }
-fn python() -> Option<PathBuf> {
-    // Der Installer bringt ein eigenes Python mit
-    if let Some(p) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("python").join("pythonw.exe"))).filter(|p| p.is_file()) { return Some(p) }
-    let mut l: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    l.retain(|p| !p.to_string_lossy().contains("WindowsApps")); // dort liegt nur der Verweis auf den Store
-    if let Some(p) = std::env::var_os("LOCALAPPDATA") {
-        let mut v: Vec<PathBuf> = fs::read_dir(Path::new(&p).join("Programs").join("Python")).into_iter().flatten().flatten().map(|e| e.path()).collect();
-        v.sort(); v.reverse(); l.extend(v);
+const KENN: &str = "3DStudioPoweredByClaude";
+/// Läuft gerade der Installer, startet er das Studio gleich selbst: Mutex und Ereignis stehen in installer/src/main.rs
+fn wird_aktualisiert() -> bool {
+    #[link(name = "kernel32")] extern "system" { fn OpenMutexW(z: u32, b: i32, n: *const u16) -> isize; fn OpenEventW(z: u32, b: i32, n: *const u16) -> isize; fn SetEvent(h: isize) -> i32; }
+    let w = |t: &str| format!("{KENN}-{t}").encode_utf16().chain([0]).collect::<Vec<u16>>(); unsafe { if OpenMutexW(0x100000, 0, w("Setup").as_ptr()) == 0 { return false } let e = OpenEventW(2, 0, w("Start").as_ptr()); if e != 0 { SetEvent(e); } }
+    rfd::MessageDialog::new().set_title(NAME).set_description("Das Studio wird gerade aktualisiert und öffnet sich gleich von selbst.").show(); true
+}
+fn fenster_datei(test: bool) -> std::path::PathBuf { eigen().join(if test { "fenster-test.txt" } else { "fenster.txt" }) }
+fn main() -> eframe::Result {
+    // Stürzt die App ab, steht der Grund in absturz.txt neben den Fensterdaten
+    let alt = std::panic::take_hook(); std::panic::set_hook(Box::new(move |i| { let _ = std::fs::write(eigen().join("absturz.txt"), format!("{} Version {}\n{i}\n", chrono::Local::now().format("%d.%m.%Y %H:%M:%S"), update::VERSION)); alt(i) }));
+    let arg: Vec<String> = std::env::args().collect(); let wert = |n: &str| arg.iter().position(|a| a == n).and_then(|i| arg.get(i + 1)).filter(|w| !w.starts_with("--")).cloned();
+    let test = arg.iter().any(|a| a == "--testzugang").then(|| wert("--testzugang").and_then(|p| p.parse().ok()).unwrap_or(9387)); let daten = wert("--daten").or_else(|| std::env::var("STUDIO_DATEN").ok()); // die Variable überlebt den Neustart nach einem Update
+    let titel = if test.is_some() { format!("{NAME} (Testzugang offen)") } else { NAME.to_owned() }; if test.is_none() && wird_aktualisiert() { return Ok(()) } if schon_offen(&titel, daten.as_deref().unwrap_or("")) { return Ok(()) }
+    let icon = image::load_from_memory(include_bytes!("../symbol.png")).map(|i| i.to_rgba8()).ok().map(|i| egui::IconData { width: i.width(), height: i.height(), rgba: i.into_raw() });
+    let mut fenster = ViewportBuilder::default().with_title(titel.clone()).with_inner_size([1500.0, 950.0]).with_min_inner_size([820.0, 560.0]); if let Some(i) = icon { fenster = fenster.with_icon(i) }
+    // Letzte Größe und Lage; passt sie nicht mehr auf einen Bildschirm, schiebt Windows das Fenster zurück ins Bild
+    let lage: Option<Vec<f32>> = std::fs::read_to_string(fenster_datei(test.is_some())).ok().map(|t| t.split_whitespace().filter_map(|x| x.parse().ok()).collect::<Vec<f32>>()).filter(|l| l.len() == 5 && l[2] >= 400.0 && l[3] >= 300.0 && l[2] < 9000.0);
+    if let Some(l) = &lage { fenster = fenster.with_position([l[0], l[1]]).with_inner_size([l[2], l[3]]).with_maximized(l[4] != 0.0).with_clamp_size_to_monitor_size(true) }
+    let opt = eframe::NativeOptions { viewport: fenster, depth_buffer: 24, multisampling: 4, centered: lage.is_none(), ..Default::default() };
+    let r = eframe::run_native(NAME, opt, Box::new(move |cc| Ok(Box::new(Studio::neu(cc, daten.as_deref(), test)?))));
+    if let Err(e) = &r { rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title(NAME).set_description(format!("Das Studio konnte nicht starten.\n\n{e}")).show(); } r
+}
+impl Studio {
+    fn neu(cc: &eframe::CreationContext, daten: Option<&str>, test: Option<u16>) -> Result<Self, String> {
+        stil::richte_ein(&cc.egui_ctx); match std::env::args().skip_while(|a| a != "--thema").nth(1).as_deref() { Some("hell") => cc.egui_ctx.set_theme(Theme::Light), Some("dunkel") => cc.egui_ctx.set_theme(Theme::Dark), _ => {} } let ctx = cc.egui_ctx.clone(); let vorlagen = std::fs::read_to_string(dienst::heim().join("daten").join("vorlagen.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut st = Self { d: dienst::Dienst::starte(ctx.clone(), daten)?, bilder: bilder::Bilder::neu(ctx.clone()), a: Ansicht::default(), modus: Modus::Bibliothek, dialoge: vec![], meldungen: vec![], test: test.and_then(|p| testzugang::Testzugang::neu(ctx.clone(), p)), test_an: test, bib: Value::Null, filter: "alle".into(), suche: String::new(), kopien: false, wahl: None, neu_text: String::new(), vorlagen, vorschau: HashMap::new(), malen: vec![], malt: false, id: None, datei: Value::Null, claude: json!({"da": true, "angemeldet": true}), laedt: None, schliesst: false, gl: cc.gl.clone(), doc: Value::Null, basis: Value::Null, w: Default::default(), skizze: None, chat: Default::default(), gross: None, bchat: false, taten: vec![], nach_sichern: vec![], spaeter: vec![], gewaehlt: None, mehrzeilig: false, kat: ("\0".into(), Rc::new(Value::Null)), drucker: Value::Null, export_warte: None, akte_merk: None, name_merk: None, neu_starten: None, daten: daten.map(str::to_owned), fenster: None, gestartet: Instant::now(), upd: Default::default(), markt: markt::Markt { test: test.is_some(), probe: std::env::args().skip_while(|a| a != "--marktseite").nth(1).filter(|u| u.starts_with("http://127.0.0.1:")), ..Default::default() },
+            ctx };
+        st.lade_bibliothek(); st.d.ruf("claude_status", json!({}), |s, r| if let Ok(r) = r { s.claude = r }); Ok(st)
     }
-    l.into_iter().map(|p| p.join("pythonw.exe")).find(|p| p.is_file())
-}
-struct Kern { port: u16, daten: Option<String>, ordner: PathBuf }
-impl Kern {
-    fn starte(&self) -> Result<(), String> {
-        if !self.ordner.join("server.py").is_file() { return Err("Neben der App fehlt die Datei server.py. Die App muss in ihrem Programmordner liegen.".into()) }
-        let p = python().ok_or("Python wurde auf diesem PC nicht gefunden. Das Studio braucht es zum Rechnen der Modelle.")?;
-        let eigen = p.starts_with(&self.ordner);
-        let mut c = Command::new(p);
-        if eigen { c.env("PYTHONNOUSERSITE", "1").env_remove("PYTHONHOME").env_remove("PYTHONPATH"); }
-        c.args(["server.py", "--begleiter", "--port", &self.port.to_string()]).current_dir(&self.ordner).creation_flags(OHNE_FENSTER);
-        if let Some(d) = &self.daten { c.args(["--daten", d]); }
-        c.spawn().map(|_| ()).map_err(|e| format!("Der Kern ließ sich nicht starten: {e}"))
+    /// Anfrage, deren Fehler als Meldung erscheint
+    pub fn api(&mut self, was: &str, q: Value, f: impl FnOnce(&mut Studio, Value) + 'static) { self.d.ruf(was, q, move |s, r| match r { Ok(v) => f(s, v), Err(e) => s.fehler(e) }) }
+    pub fn lade_bibliothek(&mut self) { self.api("bibliothek", json!({}), |s, b| s.bib = b) }
+    /// Projekt oder Datei zumachen, ohne zu sichern (das macht der Aufrufer vorher)
+    pub fn schliesse_projekt(&mut self) { let lauf = self.w.lauf + 1; self.w = werkstatt::Werk { lauf, ..Default::default() }; self.id = None; self.doc = Value::Null; self.datei = Value::Null; self.laedt = None; self.wahl = None; self.a.greifer = None; self.a.miss(None); self.a.setze(vec![]); self.chat_wechsel() }
+    pub fn zur_bibliothek(&mut self) {
+        self.modus = Modus::Bibliothek; self.lade_bibliothek()
     }
-    /// Startet den Kern, falls er nicht schon läuft, und wartet auf ihn.
-    fn bereit(&self) -> Result<(), String> {
-        if laeuft(self.port) { return Ok(()) }
-        self.starte()?;
-        let t = Instant::now();
-        while t.elapsed() < Duration::from_secs(60) { if laeuft(self.port) { return Ok(()) } thread::sleep(Duration::from_millis(150)); }
-        Err("Der Kern antwortet nicht. Einzelheiten stehen in der Datei _cache\\protokoll.txt im Projektordner.".into())
-    }
-}
-fn im_browser(url: &str) {
-    if url.starts_with("https://") || url.starts_with("http://") { unsafe { ShellExecuteW(0, weit("open").as_ptr(), weit(url).as_ptr(), std::ptr::null(), std::ptr::null(), 1); } }
-}
-const MARKT: &str = "https://makerworld.com/";
-/// Welche Adressen in der MakerWorld-Ansicht bleiben: die Seite selbst und ihre Anmeldung. Alles andere öffnet der Standardbrowser.
-fn wirt(u: &str) -> &str { let r = u.strip_prefix("https://").unwrap_or(""); let r = &r[..r.find(['/', '?', '#']).unwrap_or(r.len())]; if r.contains('@') { "" } else { r.split(':').next().unwrap_or("") } }
-fn ist_markt(u: &str) -> bool { let w = wirt(u); ["makerworld.com", "makerworld.com.cn", "bambulab.com", "bambulab.cn"].iter().any(|h| w == *h || w.strip_suffix(h).is_some_and(|v| v.ends_with('.'))) }
-/// Vorhandene Downloads nie überschreiben: „Name (1).3mf“ wie im Browser
-fn frei(p: &Path) -> PathBuf {
-    if !p.exists() { return p.to_path_buf() }
-    let (n, e) = (p.file_stem().unwrap_or_default().to_string_lossy(), p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default());
-    (1..).map(|i| p.with_file_name(format!("{n} ({i}){e}"))).find(|q| !q.exists()).unwrap()
-}
-fn ist_anmeldung(u: &str) -> bool { ["accounts.google.com", "appleid.apple.com", "www.facebook.com", "m.facebook.com"].contains(&wirt(u)) }
-fn seite(text: &str, fehler: bool) -> String {
-    let t = text.replace('&', "&amp;").replace('<', "&lt;");
-    let k = if fehler { "<button onclick=\"ipc.postMessage('nochmal')\">Nochmal versuchen</button>" } else { "<i></i>" };
-    format!("<!DOCTYPE html><meta charset=utf-8><style>:root{{color-scheme:light dark}}body{{margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:18px;font:15px 'Segoe UI';background:light-dark(#f5f4ed,#262624);color:light-dark(#3a3833,#e8e6dc)}}h1{{font:500 30px Georgia;margin:0}}p{{margin:0;max-width:460px;text-align:center}}i{{width:150px;height:3px;border-radius:2px;background:linear-gradient(90deg,transparent,#1f6f74,transparent);background-size:200%;animation:l 1.2s linear infinite}}@keyframes l{{from{{background-position:200%}}to{{background-position:0}}}}button{{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:#1f6f74;color:#fff}}</style><h1>3D Studio</h1><small>Powered by Claude</small><p>{t}</p>{k}")
-}
-
-fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect();
-    let wert = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).filter(|x| !x.starts_with("--")).cloned();
-    let port: u16 = wert("--port").and_then(|p| p.parse().ok()).unwrap_or(8387);
-    // Nur auf ausdrücklichen Wunsch: Fernsteuerung für Tests, erreichbar allein von diesem PC (app/steuern.py)
-    let test: Option<u16> = a.iter().any(|x| x == "--testzugang").then(|| wert("--testzugang").and_then(|p| p.parse().ok()).unwrap_or(9387));
-    let titel = match (test, port) { (Some(_), _) => format!("{NAME} (Testzugang offen)"), (_, 8387) => NAME.into(), _ => format!("{NAME} ({port})") };
-    // Nur ein Fenster je Port: ein zweiter Start holt das offene nach vorn
-    let name = weit(&format!("3D-Studio-PbC-{port}"));
-    let mut sperre = 0;
-    for _ in 0..if a.iter().any(|x| x == "--neustart") { 40 } else { 1 } {
-        sperre = unsafe { CreateMutexW(std::ptr::null(), 1, name.as_ptr()) };
-        if unsafe { GetLastError() } != 183 { break }
-        unsafe { CloseHandle(sperre); } sperre = 0; thread::sleep(Duration::from_millis(150));
-    }
-    if sperre == 0 {
-        for t in [titel.clone(), NAME.into(), format!("{NAME} (Testzugang offen)")] {
-            let w = unsafe { FindWindowW(std::ptr::null(), weit(&t).as_ptr()) };
-            if w != 0 { unsafe { if IsIconic(w) != 0 { ShowWindow(w, 9); } SetForegroundWindow(w); } break }
+    pub fn bibliothek(&mut self) { self.verwerfen(|st| st.sichere_dann(|st| { st.schliesse_projekt(); st.zur_bibliothek() })) }
+    /// Modell einer Datei als neues, bearbeitbares Projekt
+    pub fn bearbeite(&mut self, d: Value) { self.verwerfen(move |st| { let (n, p) = (s(&d, "name").to_owned(), d["pfad"].clone()); st.melde("Projekt wird angelegt …"); st.api("neu", json!({"name": n}), move |st, r| { let id = s(&r, "id").to_owned(); st.api("import", json!({"id": id, "pfad": p}), move |st, i| st.oeffne_dann(&id, move |st| st.import_schritte(i))) }) }) }
+    pub fn nachher(&mut self, ms: u64, f: impl FnOnce(&mut Studio) + 'static) { self.spaeter.push((Instant::now() + Duration::from_millis(ms), Box::new(f))); self.ctx.request_repaint_after(Duration::from_millis(ms + 5)) }
+    pub fn ereignis(&mut self, e: &Value) {
+        let da = s(e, "id") == self.chat_id(); let bib = self.modus == Modus::Bibliothek;
+        match s(e, "art") {
+            "druck" => self.druck_gemeldet(), "chat" if da => self.chat_hole(), "akte" if da && self.id.is_some() => self.lade_akte(), "projekt" if da && self.ist_code() => { self.code_neu(); self.vor_neu() } "projekt" if da && self.hat_doc() => self.neuer_stand(false),
+            "update" => self.upd_ereignis(e),
+            "vorschau" if da && self.id.is_some() => self.vor_ereignis(s(e, "vorschau")),
+            "zeigen" if da && self.ist_code() => { self.w.vor.an = false; let p = s(e, "pfad").to_owned(); self.lade_dateien(move |st| if let Some(d) = liste(&st.w.code, "dateien").iter().find(|d| s(d, "pfad") == p).cloned() { st.zeige_datei(d) }) }
+            "ablage" | "projekt" | "akte" if bib => self.lade_bibliothek(),
+            "download" => { if let Some(f) = e["fehler"].as_str() { self.fehler(f.to_owned()) } else { self.melde(format!("„{}“ heruntergeladen und als Projekt angelegt.", s(e, "projekt"))); if bib { self.lade_bibliothek() } } } _ => {}
         }
-        return;
     }
-    let exe = std::env::current_exe().unwrap_or_default();
-    let ordner = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let eigen = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("3D-Studio-PbC");
-    let _ = fs::create_dir_all(&eigen);
-    let merk = eigen.join("fenster.txt");
-
-    let schleife = EventLoopBuilder::<Nachricht>::with_user_event().build();
-    let mut b = WindowBuilder::new().with_title(&titel).with_min_inner_size(tao::dpi::LogicalSize::new(760.0, 520.0)).with_inner_size(tao::dpi::LogicalSize::new(1500.0, 950.0)).with_window_icon(Icon::from_resource(1, None).ok());
-    // Lage vom letzten Mal, sofern der Bildschirm noch da ist
-    let z: Vec<i32> = fs::read_to_string(&merk).unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).collect();
-    if let [x, y, br, h, voll] = z[..] {
-        let da = schleife.available_monitors().any(|m| { let (p, g) = (m.position(), m.size()); x + br / 2 >= p.x && x + br / 2 < p.x + g.width as i32 && y + 20 >= p.y && y + 20 < p.y + g.height as i32 });
-        if da && br > 300 && h > 200 { b = b.with_position(PhysicalPosition::new(x, y)).with_inner_size(PhysicalSize::new(br as u32, h as u32)).with_maximized(voll == 1); }
+    fn marke(&self, ui: &mut Ui) { let f = farben(ui.ctx()); ui.vertical(|ui| { ui.spacing_mut().item_spacing.y = 0.0; ui.add(Label::new(RichText::new("3D Studio").font(stil::serifen(20.0)).color(f.tinte)).extend()); ui.add(Label::new(RichText::new(NAME.trim_start_matches("3D Studio ")).font(stil::normal(11.0)).color(f.leise)).extend()); }); }
+    fn kopf(&mut self, ui: &mut Ui) {
+        let f = farben(ui.ctx());
+        Panel::top("kopf").show_separator_line(false).frame(Frame::new().fill(f.flaeche).inner_margin(Margin::symmetric(12, 8))).show(ui, |ui| ui.horizontal(|ui| { ui.spacing_mut().item_spacing.x = 8.0; ui.set_min_height(34.0); match self.modus {
+            Modus::Bibliothek | Modus::Markt => {
+                let markt = self.modus == Modus::Markt; match self.markt.von.clone().filter(|_| markt) { Some((i, n)) => { let kurz: String = if n.chars().count() > 28 { n.chars().take(27).chain(['…']).collect() } else { n }; if knopf(sy::ZURUECK, &kurz).titel("Zurück zum Projekt").zeig(ui).clicked() { self.markt.von = None; self.oeffne(&i); return } } None => self.marke(ui) } ui.add_space(6.0);
+                if knopf(None, "Meine Modelle").still().an(!markt).fett().zeig(ui).clicked() && markt { self.bibliothek() }
+                if knopf(None, "MakerWorld").still().an(markt).fett().zeig(ui).clicked() { self.markt_auf(String::new()); self.markt.von = None }
+                stil::rechts(ui, |ui| { if markt { if nur(sy::REGLER, "Einstellungen").zeig(ui).clicked() { self.einstellungen() } 
+                    self.markt_knoepfe(ui); return }
+                    if knopf(sy::PLUS, "Neues Projekt").haupt().zeig(ui).clicked() { self.neues_projekt(None) }
+                    if knopf(sy::PRUEFEN, "Auswählen").an(self.wahl.is_some()).zeig(ui).clicked() { self.wahl = if self.wahl.is_some() { None } else { Some(HashSet::new()) } }
+                    if nur(sy::REGLER, "Einstellungen").zeig(ui).clicked() { self.einstellungen() } self.claude_knopf(ui); self.upd_knopf(ui);
+                    let b = ui.available_width().min(340.0); let e = ui.add(stil::eingabe(&mut self.suche, "Modelle suchen").desired_width(b)); testzugang::merke(ui, "Modelle suchen", e.rect);
+                });
+            }
+            Modus::Werkstatt => {
+                if knopf(sy::ZURUECK, "Modelle").zeig(ui).clicked() { self.bibliothek() } self.name_feld(ui); let mut k = nur(sy::RUECK, "Rückgängig (Strg+Z)").aus(self.w.undo.is_empty()); if k.zeig(ui).clicked() { self.rueckgaengig(false) } k = nur(sy::VOR, "Wiederholen (Strg+Y)").aus(self.w.redo.is_empty()); if k.zeig(ui).clicked() { self.rueckgaengig(true) } if ui.available_width() > 640.0 { stil::leise(ui, self.w.status.clone()); }
+                stil::rechts(ui, |ui| { if knopf(sy::DRUCK, "Exportieren und drucken").haupt().zeig(ui).clicked() { self.exportiere() } if knopf(sy::PRUEFEN, "Prüfen").zeig(ui).clicked() { self.pruefe() } self.projekt_knopf(ui); self.version_knopf(ui); self.claude_knopf(ui); self.mw_knopf(ui) });
+            }
+            Modus::Ansicht => {
+                let pfad = s(&self.datei, "pfad").to_owned(); let bambu = knopf(sy::DRUCK, "In Bambu Studio öffnen");
+                if self.w.zurueck.is_some() { if knopf(sy::ZURUECK, "Zurück zum Modell").zeig(ui).clicked() { self.zurueck_zum_modell() } stil::rechts(ui, |ui| { if bambu.haupt().zeig(ui).clicked() { self.bambu(&pfad) } ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, "Druckplatten", stil::serifen(20.0), f.tinte)); }); return }
+                if knopf(sy::ZURUECK, "Modelle").zeig(ui).clicked() { self.bibliothek() } if self.ist_code() { self.name_feld(ui) }
+                stil::rechts(ui, |ui| { if self.ist_code() { if !pfad.is_empty() && bambu.haupt().zeig(ui).clicked() { self.bambu(&pfad) } self.projekt_knopf(ui); self.version_knopf(ui); self.claude_knopf(ui); self.mw_knopf(ui); ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, s(&self.datei, "rel"), stil::normal(12.5), f.leise)); return }
+                    if !pfad.is_empty() { if knopf(sy::STIFT, "Als Projekt bearbeiten").haupt().zeig(ui).clicked() { let d = self.datei.clone(); self.bearbeite(d) } if bambu.zeig(ui).clicked() { self.bambu(&pfad) } } ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, s(&self.datei, "name"), stil::serifen(20.0), f.tinte)); });
+            }
+        } }));
+        let r = ui.available_rect_before_wrap(); ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, f.linie));
     }
-    let fenster = b.build(&schleife).expect("Fenster");
-    let mut lage = (fenster.outer_position().unwrap_or_default(), fenster.inner_size());
-
-    let url = format!("http://127.0.0.1:{port}/");
-    let mut kontext = WebContext::new(Some(eigen.join(if test.is_some() { "webview-test" } else { "webview" })));
-    let mut arg = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_string();
-    if let Some(p) = test { arg += &format!(" --remote-debugging-port={p}"); }
-    let (post, heim) = (schleife.create_proxy(), url.clone());
-    let web = WebViewBuilder::new_with_web_context(&mut kontext)
-        .with_html(seite("Wird gestartet …", false)).with_additional_browser_args(arg).with_devtools(test.is_some()).with_hotkeys_zoom(true)
-        .with_initialization_script(format!("window.studioApp={{test:{},markt:true}}", test.unwrap_or(0)))
-        .with_ipc_handler(move |r| { let _ = post.send_event(match r.body().as_str() { "schliessen" => Nachricht::Schliessen, "lebt" => Nachricht::Lebt, "offen" => Nachricht::NochOffen, "testzugang" => Nachricht::Testzugang, "nochmal" => Nachricht::Nochmal, t => match t.strip_prefix("markt ") { Some(t) => Nachricht::Markt(t.into()), None => return } }); })
-        .with_navigation_handler(move |u| { let ok = u.starts_with(&heim) || u.starts_with("about:") || u.starts_with("data:"); if !ok { im_browser(&u) } ok })
-        .with_new_window_req_handler(|u, _| { im_browser(&u); NewWindowResponse::Deny })
-        .build(&fenster);
-    let web = match web { Ok(w) => w, Err(_) => { im_browser("https://developer.microsoft.com/microsoft-edge/webview2/"); return } };
-
-    // MakerWorld: eigenes Profil und eigener Browserprozess, damit der Testzugang dort nicht hinkommt. --marktseite nur für Tests mit einer Seite auf diesem PC
-    let probe = wert("--marktseite").filter(|u| u.starts_with("http://127.0.0.1:"));
-    let mut mk_kontext = WebContext::new(Some(eigen.join(if test.is_some() { "makerworld-test" } else { "makerworld" })));
-    let mk_post = schleife.create_proxy();
-    let (mut markt, mut mk_ziel): (Option<WebView>, String) = (None, probe.clone().unwrap_or(MARKT.into()));
-    let mk_start = mk_ziel.clone();
-    let mut mk_links: HashMap<PathBuf, String> = HashMap::new();
-
-    // Kern starten, dann alle 4 Sekunden nachsehen und ihn bei einem Absturz neu starten
-    let kern = std::sync::Arc::new(Kern { port, daten: wert("--daten"), ordner });
-    let los = { let post = schleife.create_proxy(); move |k: std::sync::Arc<Kern>| { let post = post.clone(); thread::spawn(move || { let _ = post.send_event(match k.bereit() { Ok(()) => Nachricht::Bereit, Err(e) => Nachricht::Fehler(e) }); }); } };
-    los(kern.clone());
-    let (mut wache, mut warte): (bool, Option<Instant>) = (false, None);
-    schleife.run(move |e, _, c| {
-        *c = match warte { Some(t) => ControlFlow::WaitUntil(t), None => ControlFlow::Wait };
-        let mut zu = false;
-        match e {
-            Event::UserEvent(n) => match n {
-                Nachricht::Bereit => {
-                    let _ = web.load_url(&url);
-                    if !wache { wache = true; let k = kern.clone(); thread::spawn(move || loop { thread::sleep(Duration::from_secs(4)); if ENDE.load(Ordering::Relaxed) { return } if !laeuft(k.port) { thread::sleep(Duration::from_secs(2)); if !ENDE.load(Ordering::Relaxed) && !laeuft(k.port) { let _ = k.bereit(); } } }); }
-                }
-                Nachricht::Markt(t) => {
-                    let (was, rest) = t.split_once(' ').unwrap_or((&t, ""));
-                    match (was, &markt) {
-                        ("zeig", _) => {
-                            let z: Vec<i32> = rest.split(' ').filter_map(|x| x.parse().ok()).collect();
-                            if let [x, y, br, h] = z[..] {
-                                let r = Rect { position: wry::dpi::PhysicalPosition::new(x, y).into(), size: wry::dpi::PhysicalSize::new(br.max(1) as u32, h.max(1) as u32).into() };
-                                if let Some(m) = &markt { let _ = m.set_bounds(r); let _ = m.set_visible(true); let _ = m.focus(); }
-                                else {
-                                    let (p1, p2, p3, p4) = (mk_post.clone(), mk_post.clone(), mk_post.clone(), probe.clone());
-                                    markt = WebViewBuilder::new_with_web_context(&mut mk_kontext).with_bounds(r).with_url(&mk_ziel).with_hotkeys_zoom(true)
-                                        .with_additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI")
-                                        .with_navigation_handler(move |u| {
-                                            // bambustudio: ist der Knopf „In Bambu Studio öffnen“ der Seite, danach fragt Windows selbst nach
-                                            let ok = ist_markt(&u) || ist_anmeldung(&u) || u.starts_with("about:") || u.starts_with("blob:") || u.starts_with("bambustudio") || p4.as_ref().is_some_and(|p| u.starts_with(p.as_str()));
-                                            if !ok { im_browser(&u) } ok
-                                        })
-                                        .with_new_window_req_handler(move |u, _| { if ist_anmeldung(&u) { return NewWindowResponse::Allow } if ist_markt(&u) { let _ = p1.send_event(Nachricht::MarktZu(u)); } else { im_browser(&u) } NewWindowResponse::Deny })
-                                        .with_download_started_handler(move |_, p| { *p = frei(p); let _ = p2.send_event(Nachricht::LadeStart(p.clone())); true })
-                                        .with_download_completed_handler(move |_, p, ok| { let _ = p3.send_event(Nachricht::LadeEnde(p, ok)); })
-                                        .build_as_child(&fenster).ok();
-                                }
-                            }
-                        }
-                        ("weg", Some(m)) => { let _ = m.set_visible(false); let _ = web.focus(); }
-                        ("url", _) if ist_markt(rest) => if let Some(m) = &markt { let _ = m.load_url(rest); } else { mk_ziel = rest.into() },
-                        ("start", Some(m)) => { let _ = m.load_url(&mk_start); }
-                        ("neu", Some(m)) => { let _ = m.reload(); }
-                        ("zurueck", Some(m)) => { let _ = m.evaluate_script("history.back()"); }
-                        ("vor", Some(m)) => { let _ = m.evaluate_script("history.forward()"); }
-                        ("browser", Some(m)) => im_browser(&m.url().unwrap_or_default()),
-                        _ => {}
-                    }
-                }
-                Nachricht::MarktZu(u) => if let Some(m) = &markt { let _ = m.load_url(&u); },
-                // Welche Modellseite beim Klick auf „Download“ offen war, merkt sich das Projekt als Link
-                Nachricht::LadeStart(p) => { mk_links.insert(p, markt.as_ref().and_then(|m| m.url().ok()).unwrap_or_default()); }
-                Nachricht::LadeEnde(p, ok) => if let Some(p) = p { let l = mk_links.remove(&p).unwrap_or_default(); let _ = web.evaluate_script(&format!("window.marktDatei?.({:?},{l:?},{ok})", p.to_string_lossy())); },
-                Nachricht::Fehler(t) => { let _ = web.load_html(&seite(&t, true)); }
-                Nachricht::Nochmal => { let _ = web.load_html(&seite("Wird gestartet …", false)); los(kern.clone()); }
-                Nachricht::Lebt | Nachricht::NochOffen => warte = None,       // die Oberfläche kümmert sich, z. B. mit einer Rückfrage
-                Nachricht::Schliessen => zu = true,
-                Nachricht::Testzugang => {
-                    ENDE.store(true, Ordering::Relaxed);
-                    let mut n: Vec<String> = Vec::new(); let mut i = 0;
-                    while i < a.len() { if a[i] == "--testzugang" { if a.get(i + 1).is_some_and(|x| !x.starts_with("--")) { i += 1 } } else if a[i] != "--neustart" { n.push(a[i].clone()) } i += 1 }
-                    if test.is_none() { n.push("--testzugang".into()) }
-                    n.push("--neustart".into());
-                    let _ = Command::new(&exe).args(n).spawn(); zu = true;
-                }
-            },
-            Event::WindowEvent { event, .. } => match event {
-                WindowEvent::CloseRequested => {
-                    // Erst die Oberfläche fragen (ungespeicherte Änderungen). Antwortet sie nicht, nach 3 Sekunden trotzdem schließen
-                    if warte.is_none() { let _ = web.evaluate_script("window.appSchliessen?(ipc.postMessage('lebt'),appSchliessen()):ipc.postMessage('schliessen')"); warte = Some(Instant::now() + Duration::from_secs(3)); }
-                }
-                WindowEvent::Moved(p) => if !fenster.is_maximized() && !fenster.is_minimized() { lage.0 = p },
-                WindowEvent::Resized(g) => if !fenster.is_maximized() && !fenster.is_minimized() { lage.1 = g },
-                _ => {}
-            },
-            _ => {}
-        }
-        if let Some(t) = warte { if Instant::now() >= t { zu = true } else { *c = ControlFlow::WaitUntil(t) } }
-        if zu {
-            ENDE.store(true, Ordering::Relaxed);
-            let _ = fs::write(&merk, format!("{} {} {} {} {}", lage.0.x, lage.0.y, lage.1.width, lage.1.height, fenster.is_maximized() as i32));
-            *c = ControlFlow::Exit;
-        }
-    });
+    pub fn bambu(&mut self, pfad: &str) { self.melde("Bambu Studio wird geöffnet …"); self.api("oeffnen", json!({"pfad": pfad, "womit": "bambu"}), |st, r| { let h = &r["hinweis"]; if let Some(t) = h["text"].as_str() { st.melde(t) } else if let Some(t) = h["warnung"].as_str() { st.fehler(format!("{t}.")) } if h["text"].is_string() && st.ist_code() { st.lade_dateien(|_| {}) } }) }
+    pub fn explorer(&mut self, pfad: &str) { self.api("oeffnen", json!({"pfad": pfad, "womit": "explorer"}), |_, _| {}) }
+    /// Leiste unter der 3D-Ansicht
+    fn ansichten(&mut self, ui: &mut Ui) {
+        let f = farben(ui.ctx());
+        Panel::bottom("ansichten").show_separator_line(false).frame(Frame::new().fill(f.flaeche).inner_margin(Margin::symmetric(8, 6)).stroke(Stroke::new(1.0, f.linie))).show(ui, |ui| ui.horizontal_wrapped(|ui| { ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for (n, r) in [("Schräg", [1.0, -1.4, 0.9]), ("Vorne", [0.0, -1.0, 1e-4]), ("Rechts", [1.0, 0.0, 1e-4]), ("Oben", [0.0, -1e-4, 1.0])] { if knopf(None, n).still().zeig(ui).clicked() { self.a.zeig_alles(Some(r)) } }
+            if nur(sy::GANZ, "Alles zeigen (F)").zeig(ui).clicked() { self.a.zeig_alles(None) } let r = self.a.rahmen();
+            if knopf(sy::SCHNITT, "Schnitt").an(self.a.schnitt.is_some()).zeig(ui).clicked() { self.a.schnitt = if self.a.schnitt.is_some() || r.leer() { None } else { Some((1, r.mitte().y)) } }
+            if let Some((a, mut w)) = self.a.schnitt { let mut n = a; ComboBox::from_id_salt("achse").selected_text(["von rechts", "von vorne", "von oben"][a]).width(100.0).show_ui(ui, |ui| for (i, t) in [(1, "von vorne"), (0, "von rechts"), (2, "von oben")] { ui.selectable_value(&mut n, i, t); }); if n != a { w = r.mitte()[n] } if !r.leer() { ui.spacing_mut().slider_width = 140.0; ui.add(Slider::new(&mut w, r.min[n]..=r.max[n]).show_value(false)); } self.a.schnitt = Some((n, w)) }
+            let mi = self.a.messen.as_ref().map(|m| m.flaechen); if knopf(sy::MASS, "Messen").an(mi.is_some()).zeig(ui).clicked() { self.a.miss(if mi.is_some() { None } else { Some(self.a.mess_art) }) }
+            if let Some(fl) = mi { for (k, t) in [(false, "Punkt zu Punkt"), (true, "Fläche zu Fläche")] { if knopf(None, t).an(fl == k).zeig(ui).clicked() { self.a.mess_art = k; self.a.miss(Some(k)) } } }
+            if knopf(sy::AUGE, "Durchsichtig").an(self.a.glas).zeig(ui).clicked() { self.a.glas = !self.a.glas }
+            if knopf("M3 19h13l5-4V6L16 9zM16 9v10", "Überhänge").an(self.a.ueberhang).zeig(ui).clicked() { self.a.ueberhang = !self.a.ueberhang }
+            if knopf(sy::QUADER, "Ohne Perspektive").an(self.a.parallel).titel("Gleich große Teile erscheinen gleich groß, egal wie weit sie weg sind. Gut zum Vergleichen und Ausrichten.").zeig(ui).clicked() { self.a.parallel = !self.a.parallel }
+            if !r.leer() && !self.a.mit_bett { let m = r.mass(); let g = ui.painter().layout_no_wrap(format!("{} × {} × {} mm", de(m.x as f64, 1), de(m.y as f64, 1), de(m.z as f64, 1)), stil::normal(12.5), f.leise); if ui.available_size_before_wrap().x < g.size().x + 8.0 { ui.end_row() } let (q, _) = ui.allocate_exact_size(vec2(ui.available_size_before_wrap().x, 32.0), Sense::hover()); ui.painter().galley(pos2(q.right() - g.size().x - 4.0, q.center().y - g.size().y / 2.0), g, f.leise); }
+        }));
+    }
 }
+impl Studio {
+    /// Dateien, die der Nutzer ins Fenster gezogen hat
+    fn abgelegt(&mut self, ctx: &Context) {
+        let l: Vec<String> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_string_lossy().into_owned()).collect()); if l.is_empty() || !self.dialoge.is_empty() || self.modus == Modus::Markt { return }
+       
+        let (b, m): (Vec<String>, Vec<String>) = l.into_iter().partition(|p| [".png", ".jpg", ".jpeg", ".webp"].iter().any(|e| p.to_lowercase().ends_with(e))); if !b.is_empty() && self.id.is_some() { self.reiter(werkstatt::Reiter::Claude); for p in b { match std::fs::read(&p) { Ok(d) => self.chat_bild(d), Err(e) => self.fehler(e.to_string()) } } } if !m.is_empty() { self.verwerfen(move |st| st.import(m)) }
+    }
+    /// Einstellungen: Testzugang öffnen oder schließen, die App startet dafür neu
+    pub fn test_block(&mut self, ui: &mut Ui) {
+        let f = farben(ui.ctx()); let an = self.test_an; stil::h2(ui, "Testzugang für Claude"); stil::text(ui, an.map_or("Geschlossen. Zum Testen kann Claude Code die App sehen und bedienen, wenn du ihn öffnest.".into(), |p| format!("Offen auf Port {p}, nur von diesem PC aus. Claude Code kann die App sehen und bedienen.")), stil::normal(14.0), f.tinte);
+        if knopf(None, if an.is_some() { "Schließen" } else { "Öffnen" }).titel("Testzugang umschalten").zeig(ui).clicked() { if an.is_some() { self.neustart(false) } else { self.frage("Testzugang öffnen?", "Die App startet neu. Solange der Zugang offen ist, kann jedes Programm auf diesem PC das Studio fernsteuern. Im Fenstertitel steht dann „Testzugang offen“. Beim nächsten normalen Start ist er wieder zu.", "Öffnen", false, |st| st.neustart(true)) } }
+    }
+    pub fn schliesse_fenster(&mut self) { self.schliesst = true; self.ctx.send_viewport_cmd(ViewportCommand::Close) }
+    /// Zeit seit dem Start des Rechenteils
+    pub fn seit(&self) -> Duration { self.gestartet.elapsed() }
+    fn neustart(&mut self, test: bool) { self.verwerfen(move |st| st.sichere_dann(move |st| { st.neu_starten = Some(test); st.schliesst = true; st.ctx.send_viewport_cmd(ViewportCommand::Close) })) }
+}
+/// Fensterlage merken, solange es weder minimiert noch maximiert ist
+fn ctx_lage(ctx: &Context, l: &mut Option<[f32; 5]>) { ctx.input(|i| { let v = i.viewport(); if v.minimized == Some(true) { return } let m = v.maximized == Some(true); if m { if let Some(l) = l { l[4] = 1.0 } else { *l = Some([80.0, 80.0, 1500.0, 950.0, 1.0]) } } else if let (Some(o), Some(r)) = (v.outer_rect, v.inner_rect) { if r.width() > 100.0 { *l = Some([o.min.x, o.min.y, r.width(), r.height(), 0.0]) } } }) }
+/// Zahl in deutscher Schreibweise mit höchstens n Nachkommastellen
+pub fn de(x: f64, n: usize) -> String {
+    let t = format!("{:.n$}", x.abs()); let (g, r) = t.split_once('.').unwrap_or((&t, "")); let r = r.trim_end_matches('0'); let mut a = String::new(); for (i, c) in g.chars().enumerate() { if i > 0 && (g.len() - i) % 3 == 0 { a.push('.') } a.push(c) }
+    let null = a.chars().all(|c| c == '0') && r.is_empty(); format!("{}{a}{}{r}", if x < 0.0 && !null { "-" } else { "" }, if r.is_empty() { "" } else { "," })
+}
+impl eframe::App for Studio {
+    fn raw_input_hook(&mut self, ctx: &Context, roh: &mut RawInput) { if let Some(t) = &mut self.test { t.eingaben(ctx, roh) } }
+    fn ui(&mut self, ui: &mut Ui, rahmen: &mut eframe::Frame) {
+        if self.markt.hwnd == 0 { use raw_window_handle::{HasWindowHandle, RawWindowHandle}; if let Ok(RawWindowHandle::Win32(h)) = rahmen.window_handle().map(|h| h.as_raw()) { self.markt.hwnd = h.hwnd.get() } }
+        ctx_lage(ui.ctx(), &mut self.fenster);
+        // Rechenteil abgestürzt: neu starten, die offenen Änderungen gehen beim nächsten Sichern mit
+        if self.d.tot && !self.schliesst && self.gestartet.elapsed() > Duration::from_secs(8) { self.gestartet = Instant::now(); match dienst::Dienst::starte(ui.ctx().clone(), self.daten.as_deref()) { Ok(d) => { self.d = d; self.w.sichert = false; self.w.laeuft = None; self.chat.wartet = false; if self.hat_doc() { self.w.dreckig = true; self.w.sichern_um = Some(Instant::now()); self.rechne_neu() } else { self.lade_bibliothek() } self.melde("Der Rechenteil lief nicht mehr und ist neu gestartet."); } Err(e) => self.fehler(e) } }
+        self.markt_meldungen(); if self.modus != Modus::Markt { self.markt.weg() }
+        let ctx = ui.ctx().clone(); self.basis = self.doc.clone(); self.verarbeite(); self.bilder.hole(&ctx); let j = Instant::now(); let (jetzt, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.spaeter).into_iter().partition(|x| x.0 <= j); self.spaeter = rest; for (_, f) in jetzt { f(self) }
+        if let Some((rx, f)) = self.gewaehlt.take() { match rx.try_recv() { Ok(l) => if !l.is_empty() { f(self, l) }, Err(std::sync::mpsc::TryRecvError::Empty) => self.gewaehlt = Some((rx, f)), Err(_) => {} } }
+        for k in std::mem::take(&mut self.a.fehlt) { self.d.ruf("platte", json!({"b": k.0, "t": k.1}), move |s, r| if let Ok(r) = r { s.a.form(k, &r) }) }
+        // Schließen: erst sichern, bei offenen Änderungen an Dateien nachfragen
+        if ctx.input(|i| i.viewport().close_requested()) && !self.schliesst && !self.d.tot { ctx.send_viewport_cmd(ViewportCommand::CancelClose); if self.dialoge.is_empty() || !self.offen() { self.verwerfen(|st| st.sichere_dann(|st| { st.schliesst = true; st.ctx.send_viewport_cmd(ViewportCommand::Close) })) } }
+        self.tasten(&ctx); self.mehrzeilig = false; self.abgelegt(&ctx); let gesperrt = !self.dialoge.is_empty() || self.skizze.is_some() || self.gross.is_some();
+        CentralPanel::default().frame(Frame::new().fill(farben(&ctx).flaeche)).show(ui, |ui| { ui.spacing_mut().item_spacing.y = 0.0; self.kopf(ui); ui.add_space(1.0); let fa = farben(&ctx); match self.modus {
+            Modus::Bibliothek => { if self.bchat { Panel::right("bchat").exact_size(360.0).resizable(false).frame(Frame::new().fill(fa.flaeche)).show(ui, |ui| self.zeig_chat(ui)); } self.zeig_bibliothek(ui) }
+            Modus::Markt => self.zeig_markt(ui, gesperrt || Popup::is_any_open(&ctx)),
+            _ => {
+                let schmal = ui.available_width() < 1000.0; let doc = self.hat_doc(); if doc || self.datei.is_object() || self.ist_code() { Panel::left("links").exact_size(if schmal { 210.0 } else { 250.0 }).resizable(false).frame(Frame::new().fill(fa.flaeche)).show(ui, |ui| ScrollArea::vertical().id_salt("links").auto_shrink(false).show(ui, |ui| self.links(ui))); }
+                Panel::right("seite").exact_size(if schmal { 290.0 } else { 340.0 }).resizable(false).frame(Frame::new().fill(fa.flaeche)).show(ui, |ui| if self.id.is_some() && self.w.zurueck.is_none() { self.seite(ui) } else { ScrollArea::vertical().id_salt("werte").auto_shrink(false).show(ui, |ui| Frame::new().inner_margin(12.0).show(ui, |ui| self.werte_spalte(ui))); });
+                let vor = self.vor_aktiv(); if vor { self.vor_tausch() } else if doc { self.werkzeuge(ui) } self.ansichten(ui); let (r, g) = self.a.zeig(ui, doc || vor, gesperrt); let hin = if let Some(m) = &self.a.messen { if m.flaechen { "Zwei Flächen anklicken. Das Studio misst Abstand und Winkel, bei Bohrungen von der Mitte aus." } else { "Zwei Punkte anklicken. Ecken, Kantenmitten und Kreismitten rasten ein." } } else if self.w.laeuft.is_some_and(|t| t.elapsed() > Duration::from_millis(350)) { "Rechnet …" } else { "" };
+                if !hin.is_empty() { ui.painter().text(r.rect.left_top() + vec2(12.0, 10.0), Align2::LEFT_TOP, hin, stil::normal(12.5), fa.leise); } if let Some(t) = &self.laedt { ui.painter().text(r.rect.center(), Align2::CENTER_CENTER, t, stil::normal(14.0), fa.leise); }
+                if vor { if self.a.messen.is_some() { self.a.wahl.clear() } self.vor_bedient(ui, r.rect, g); self.vor_tausch(); return }
+                if g.klick.is_some() || g.zug.is_some() || r.is_pointer_button_down_on() { if let Some(i) = ctx.memory(|m| m.focused()) { ctx.memory_mut(|m| m.surrender_focus(i)) } }
+                if let Some((t, _, m)) = g.klick { if doc { self.a.klicke(t.clone(), m); self.w.aktiv = None; self.a.greifer = None } else { self.a.wahl = t.iter().cloned().collect() } self.w.koerper = self.a.wahl.first().map(|w| w.koerper.clone()) } if let Some(p) = g.doppelt { if let Some(i) = self.platte_bei(p) { self.waehle_platte(if self.w.datei.platte == Some(i) { None } else { Some(i) }) } else { let d = self.a.auge - self.a.ziel; self.a.ziel = p; self.a.auge = p + d } } if let Some((d, rot)) = g.zug { self.gezogen(d, rot) }
+                self.kontext(ui, r.rect)
+            }
+        } });
+        for t in std::mem::take(&mut self.taten) { t(self) } if let Some(gl) = self.gl.clone() { self.male_vorschau(&gl) }
+        self.zeig_skizze(&ctx); self.zeig_dialoge(&ctx); self.zeig_gross(&ctx); self.zeig_meldungen(&ctx); self.nach_aenderung(&ctx); self.takt(&ctx); self.vor_takt(); self.upd_takt();
+    }
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) { if let Some(l) = self.fenster { let _ = std::fs::write(fenster_datei(self.test_an.is_some()), l.map(|x| x.to_string()).join(" ")); } self.markt.ende(); self.d.schliesse(); if self.neu_starten.is_none() { self.upd_ende() } if let Some(t) = self.neu_starten { let mut a: Vec<String> = std::env::args().skip(1).collect(); if let Some(i) = a.iter().position(|x| x == "--testzugang") { a.remove(i); if a.get(i).is_some_and(|x| !x.starts_with("--")) { a.remove(i); } } if t { a.push("--testzugang".into()) } if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).args(a).spawn(); } } }
+}
+#[cfg(test)] mod test { #[test] fn zahlen() { for (x, n, t) in [(1234.5, 1, "1.234,5"), (2.0, 2, "2"), (-0.25, 2, "-0,25"), (-0.001, 2, "0"), (999.96, 1, "1.000")] { assert_eq!(super::de(x, n), t) } } }

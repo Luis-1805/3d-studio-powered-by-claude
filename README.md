@@ -1,8 +1,10 @@
 # 3D Studio Powered by Claude
 
-Eine Windows-App, mit der du 3D-Druck-Teile entwirfst, bearbeitest und verwaltest. Du beschreibst im Chat, was du brauchst, Claude baut das Modell, und du siehst es sofort in 3D.
+Eine Windows-App in Rust, mit der du 3D-Druck-Teile entwirfst, bearbeitest und verwaltest. Du beschreibst im Chat, was du brauchst, Claude baut das Modell, und du siehst es sofort in 3D.
 
-![Werkstatt mit einer Dose, ihren Maßen und dem Claude-Chat](docs/werkstatt.png)
+![Werkstatt mit einer Rohrhalterung, ihren Maßen und dem Claude-Chat](docs/werkstatt.png)
+
+![Vorschau: Rohrhalter an der Wand mit Rohr und Schrauben, die nicht mitgedruckt werden](docs/vorschau.png)
 
 > Inoffizielles Projekt. Es stammt nicht von Anthropic, Bambu Lab oder MakerWorld und wird von ihnen nicht unterstützt.
 
@@ -10,13 +12,15 @@ Eine Windows-App, mit der du 3D-Druck-Teile entwirfst, bearbeitest und verwaltes
 
 1. Setup-Datei unter **Releases** herunterladen und öffnen.
 2. Windows warnt eventuell vor einem unbekannten Herausgeber, weil die Datei nicht signiert ist. Vergleiche dann die SHA-256-Prüfsumme mit der im Release: `Get-FileHash <Datei>`.
-3. „Installieren“ wählen. Es braucht keine Adminrechte und etwa 500 MB Platz.
+3. „Installieren“ wählen. Es braucht keine Adminrechte und etwa 850 MB Platz.
+
+Neue Versionen meldet die App selbst. Unter Einstellungen → Updates kannst du sie auch automatisch installieren lassen.
 
 Entfernen geht über Windows-Einstellungen → Apps. Deine Projekte bleiben dabei erhalten.
 
 | Wofür | Was du brauchst |
 |---|---|
-| App | Windows 10 oder 11 (64 Bit), Internet beim ersten Start |
+| App | Windows 10 oder 11 (64 Bit) |
 | Chat mit Claude | [Claude Code](https://code.claude.com/docs/en/setup), dort selbst angemeldet |
 | Versionen | [Git](https://git-scm.com) |
 | Druckzeit und Drucken | [Bambu Studio](https://bambulab.com/download/studio) |
@@ -24,10 +28,11 @@ Entfernen geht über Windows-Einstellungen → Apps. Deine Projekte bleiben dabe
 ## Was die App kann
 
 - Teile mit Claude oder von Hand bauen, mit benannten Maßen, die du jederzeit ändern kannst
+- Vorschauen von Claude ansehen: das Teil zusammengebaut und eingebaut, auf Wunsch mit Gerät, Wand oder Kabeln, die nicht mitgedruckt werden
 - Messen, schneiden, Überhänge zeigen, Druckbarkeit prüfen
 - 3MF für Bambu Studio, STL und STEP ausgeben
 - Jede Fassung automatisch sichern und wiederherstellen
-- Modelle von MakerWorld: Die Webseite läuft direkt in der App oder in deinem Browser. Was du dort herunterlädst, wird automatisch ein Projekt
+- Modelle von MakerWorld: Die Webseite läuft direkt in der App (mit eingebautem Chromium) oder in deinem Browser. Was du dort herunterlädst, wird automatisch ein Projekt
 - Vorhandene STL-, 3MF- und STEP-Dateien ordnen und ansehen
 
 Projekte liegen unter `Dokumente\3D Studio`. Skripte, die Claude schreibt, laufen mit deinen Rechten auf deinem PC. Die App fragt vorher, solange du das nicht abschaltest.

@@ -3,6 +3,7 @@ __pycache__/
 target/
 dist/
 _pakete/
+/markt/
 /*.exe
 /*.dll
 result.json

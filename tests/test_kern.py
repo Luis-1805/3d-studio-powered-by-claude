@@ -60,7 +60,7 @@ for x in ("__import__('os')", "().__class__", "9**9**9"):
     try: k.formel(x, {}); schlecht.append("Formel erlaubt: " + x)
     except ValueError: ok += 1
 # Vorlagen, auch mit geänderten Maßen
-for v in json.load(open(os.path.join(H, "..", "web", "vorlagen.json"), encoding="utf-8")):
+for v in json.load(open(os.path.join(H, "..", "daten", "vorlagen.json"), encoding="utf-8")):
     for f in (1, 1.3):
         d = json.loads(json.dumps(v)); d["params"][0]["wert"] = str(float(d["params"][0]["wert"]) * f); t = time.time(); r = k.a_bauen({"doc": d, "ordner": k.ORD})
         if r["fehler"] or r["paramfehler"]: schlecht.append(f"Vorlage {v['name']} x{f}: {r['fehler']}")

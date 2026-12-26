@@ -1,0 +1,23 @@
+# MakerWorld-Ansicht: Chromium (CEF) in einem eigenen kleinen Programm. bootstrap.exe aus dem CEF-Paket lädt diese DLL und schaltet die Sandbox ein.
+[package]
+name = "markt"
+version = "2.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+cef = { version = "=150.2.1", default-features = false }
+cef-dll-sys = "=150.2.1"
+serde_json = "1"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_System_Com"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"
+
+[patch.crates-io]
+cef-dll-sys = { path = "cef-dll-sys" }

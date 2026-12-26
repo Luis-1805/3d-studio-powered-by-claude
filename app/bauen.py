@@ -1,19 +1,20 @@
-"""Baut die App neu (nur nötig, wenn src/main.rs geändert wurde): python app/bauen.py
+"""Baut die App neu (nur nötig nach Änderungen in app/): python app/bauen.py
 Mit --installer entsteht zusätzlich dist/3D-Studio-Powered-by-Claude-Setup.exe samt eigenem Python (aus dem Python, das dieses Skript ausführt).
-Braucht Rust (Ziel x86_64-pc-windows-gnu). Zwischendateien liegen in %TEMP%/3d-studio-pbc-bau."""
-import ctypes, glob, hashlib, io, lzma, os, site, shutil, struct, subprocess, sys, tempfile
+Braucht Rust (Ziel x86_64-pc-windows-gnu). Zwischendateien liegen in %TEMP%/3dnb. Chromium (CEF, 132 MB) lädt das Skript einmal nach %TEMP%/3dn-cef und prüft die Prüfsumme."""
+import ctypes, glob, hashlib, io, lzma, os, site, shutil, struct, subprocess, sys, tarfile, tempfile, tomllib, urllib.parse, urllib.request
 from concurrent.futures import ProcessPoolExecutor
 from ctypes import wintypes as w
 from PIL import Image, ImageDraw
-A = os.path.dirname(os.path.abspath(__file__)); Z = os.path.dirname(A); BAU = os.path.join(tempfile.gettempdir(), "3d-studio-pbc-bau")
+A = os.path.dirname(os.path.abspath(__file__)); Z = os.path.dirname(A); BAU = os.path.join(tempfile.gettempdir(), "3dnb")
 
+GRUND, LINKS, RECHTS = "#1f6f74", "#c9e2e2", "#8fc0c1"
 def bild(n):
-    """Symbol: Würfel auf Petrol, vierfach gerechnet und verkleinert."""
-    s = n * 4; b = Image.new("RGBA", (s, s)); d = ImageDraw.Draw(b); d.rounded_rectangle((0, 0, s - 1, s - 1), s * .2, fill="#1f6f74"); q = lambda *p: [(x * s, y * s) for x, y in p]
-    d.polygon(q((.5, .17), (.8, .335), (.5, .5), (.2, .335)), fill="#ffffff"); d.polygon(q((.2, .335), (.5, .5), (.5, .84), (.2, .675)), fill="#c9e2e2"); d.polygon(q((.8, .335), (.5, .5), (.5, .84), (.8, .675)), fill="#8fc0c1")
-    for l in (((.5, .5), (.5, .84)), ((.5, .5), (.2, .335)), ((.5, .5), (.8, .335))): d.line(q(*l), fill="#1f6f74", width=max(2, round(s * .022)))
+    """Symbol: Würfel auf der Farbe der Fassung, vierfach gerechnet und verkleinert."""
+    s = n * 4; b = Image.new("RGBA", (s, s)); d = ImageDraw.Draw(b); d.rounded_rectangle((0, 0, s - 1, s - 1), s * .2, fill=GRUND); q = lambda *p: [(x * s, y * s) for x, y in p]
+    d.polygon(q((.5, .17), (.8, .335), (.5, .5), (.2, .335)), fill="#ffffff"); d.polygon(q((.2, .335), (.5, .5), (.5, .84), (.2, .675)), fill=LINKS); d.polygon(q((.8, .335), (.5, .5), (.5, .84), (.8, .675)), fill=RECHTS)
+    for l in (((.5, .5), (.5, .84)), ((.5, .5), (.2, .335)), ((.5, .5), (.8, .335))): d.line(q(*l), fill=GRUND, width=max(2, round(s * .022)))
     return b.resize((n, n), Image.LANCZOS)
-def ressourcen(exe):
+def ressourcen(exe, manifest=True):
     """Symbol und Manifest in die Programmdatei schreiben."""
     k = ctypes.WinDLL("kernel32", use_last_error=True); k.BeginUpdateResourceW.restype = w.HANDLE; k.UpdateResourceW.argtypes = [w.HANDLE, ctypes.c_void_p, ctypes.c_void_p, w.WORD, ctypes.c_char_p, w.DWORD]; k.EndUpdateResourceW.argtypes = [w.HANDLE, w.BOOL]
     h = k.BeginUpdateResourceW(exe, False); G = (16, 20, 24, 32, 40, 48, 64, 128, 256); kopf = struct.pack("<3H", 0, 1, len(G))
@@ -21,12 +22,31 @@ def ressourcen(exe):
         if not k.UpdateResourceW(h, typ, nr, 0, d, len(d)): raise ctypes.WinError(ctypes.get_last_error())
     for i, n in enumerate(G, 1): p = io.BytesIO(); bild(n).save(p, "PNG"); rein(3, i, p.getvalue()); kopf += struct.pack("<4B2HIH", n % 256, n % 256, 0, 0, 1, 32, len(p.getvalue()), i)
     rein(14, 1, kopf)
-    rein(24, 1, b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency><compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness><activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage></windowsSettings></application></assembly>')
+    if manifest: rein(24, 1, b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency><compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness><activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage></windowsSettings></application></assembly>')
     if not k.EndUpdateResourceW(h, False): raise ctypes.WinError(ctypes.get_last_error())
 
 NAME = "3D Studio Powered by Claude"
+KENN = "".join(w[0].upper() + w[1:] for w in NAME.split())        # eigener Bauordner je Fassung: Cargo verwechselt sonst die gleichnamigen Programme beider Fassungen
+def passt(p):
+    assert KENN.encode() in open(p, "rb").read(), f"{p} gehört nicht zu {NAME}"
+# ---------- Chromium ----------
+CEF, SHA1 = "cef_binary_150.0.26+g3457369+chromium-150.0.7871.323_windows64_minimal", "1aaa6f741402f2abea0f6a7d36779fec3c734398"
+def cef():
+    o = os.path.join(tempfile.gettempdir(), "3dn-cef"); z = os.path.join(o, CEF)
+    if not os.path.isdir(z):
+        os.makedirs(o, exist_ok=True); p = os.path.join(o, "cef.tar.xz"); print("Chromium wird geladen (132 MB) …"); urllib.request.urlretrieve("https://cef-builds.spotifycdn.com/" + urllib.parse.quote(CEF) + ".tar.xz", p)
+        with open(p, "rb") as f: assert hashlib.sha1(f.read()).hexdigest() == SHA1, "Die Prüfsumme von Chromium stimmt nicht"
+        with tarfile.open(p) as t: t.extractall(o, filter="data")
+        os.remove(p)
+    return z
+def markt():
+    """MakerWorld-Ansicht: markt/markt.exe ist bootstrap.exe aus CEF, sie lädt unsere markt.dll und schaltet die Sandbox ein."""
+    c = cef(); cargo(os.path.join(A, "markt"), "markt", **D, CEF_ORDNER=c); o = os.path.join(Z, "markt"); os.makedirs(os.path.join(o, "locales"), exist_ok=True); e = os.path.join(BAU, "markt", "markt.exe"); shutil.copy(os.path.join(c, "Release", "bootstrap.exe"), e); ressourcen(e, False)
+    q = [e, os.path.join(BAU, "markt", "release", "markt.dll"), *(os.path.join(c, "Release", n) for n in ("chrome_elf.dll", "d3dcompiler_47.dll", "libEGL.dll", "libGLESv2.dll", "libcef.dll", "v8_context_snapshot.bin", "vk_swiftshader.dll", "vk_swiftshader_icd.json", "vulkan-1.dll")), *glob.glob(os.path.join(c, "Resources", "*.pak")), os.path.join(c, "Resources", "icudtl.dat"), os.path.join(c, "LICENSE.txt"), os.path.join(c, "CREDITS.html")]
+    for p in q: shutil.copy(p, o)
+    for s in ("de", "en-US"): shutil.copy(os.path.join(c, "Resources", "locales", s + ".pak"), os.path.join(o, "locales"))
 # ---------- Installer ----------
-PROGRAMM = ("*.py", "*.md", "vorgaben.json", "LICENSE", NAME + ".exe", "WebView2Loader.dll", "web/**/*", "werkzeug/**/*", "app/steuern.py")
+PROGRAMM = ("*.py", "*.md", "vorgaben.json", "LICENSE", NAME + ".exe", "markt/**/*", "daten/**/*", "werkzeug/**/*", "app/steuern.py")
 def dateien():
     """(Pfad im Programmordner, Quelldatei): das Studio und ein eigenes Python ohne Entwicklerteile."""
     for m in PROGRAMM:
@@ -48,7 +68,7 @@ def block(l):
         n = rel.replace("\\", "/").encode(); o.append(c.compress(struct.pack("<I", len(n)) + n + struct.pack("<Q", len(d)) + d))
     return b"".join([*o, c.compress(struct.pack("<I", 0)), c.flush()])
 def installer():
-    cargo(os.path.join(A, "installer"), "installer", **D); e = os.path.join(BAU, "installer", "release", "fertig.exe"); shutil.copy(os.path.join(os.path.dirname(e), "installer.exe"), e); ressourcen(e)
+    cargo(os.path.join(A, "installer"), KENN + "-installer", **D); e = os.path.join(BAU, KENN + "-installer", "release", "fertig.exe"); shutil.copy(os.path.join(os.path.dirname(e), "installer.exe"), e); passt(e); ressourcen(e)
     alle = {r.replace("\\", "/").lower(): (r, p) for r, p in dateien()}; fehlt = [m for m in ("numpy", "scipy", "matplotlib", "build123d", "manifold3d", "trimesh", "pil") if f"python/lib/site-packages/{m}/__init__.py" not in alle and not any(k.startswith(f"python/lib/site-packages/{m}.") for k in alle)]; assert not fehlt, f"Im Python fehlen: {fehlt}"
     alle = sorted(alle.values(), key=lambda x: -os.path.getsize(x[1])); K = 8; bl = [[0, []] for _ in range(K)]
     for x in alle: b = min(bl, key=lambda b: b[0]); b[0] += os.path.getsize(x[1]) + 500; b[1].append(x)
@@ -64,8 +84,11 @@ if __name__ == "__main__":
     def cargo(ort, ziel, **x): subprocess.run(["cargo", "build", "--release", "--locked", "--target-dir", os.path.join(BAU, ziel)], cwd=ort, env={**e, **x}, check=True)
     cargo(os.path.join(A, "dlltool"), "dlltool")                              # Rusts eigenes dlltool braucht einen Assembler, der nicht dabei ist
     D = {"CARGO_ENCODED_RUSTFLAGS": "\x1f".join(["-Cdlltool=" + os.path.join(BAU, "dlltool", "release", "dlltool.exe").replace("\\", "/"), "--remap-path-prefix=" + os.path.expanduser("~") + "=~"])}      # keine eigenen Pfade im Programm
-    cargo(A, "app", **D)
-    r = os.path.join(BAU, "app", "release"); neu = os.path.join(r, "fertig.exe"); shutil.copy(os.path.join(r, "studio3d.exe"), neu); ressourcen(neu); shutil.copy(neu, os.path.join(Z, NAME + ".exe"))
-    L = glob.glob(os.path.join(r, "build", "webview2-com-sys*", "**", "x64", "WebView2Loader.dll"), recursive=True); shutil.copy(max(L, key=os.path.getmtime), Z)      # muss neben der App liegen
+    v = {tomllib.load(open(os.path.join(A, *o, "Cargo.toml"), "rb"))["package"]["version"] for o in ((), ("installer",))}; assert len(v) == 1, f"App und Installer haben verschiedene Versionen: {v}"
+    p = io.BytesIO(); bild(256).save(p, "PNG"); s = os.path.join(A, "symbol.png")
+    if not os.path.exists(s) or open(s, "rb").read() != p.getvalue(): open(s, "wb").write(p.getvalue())
+    cargo(A, KENN, **D)
+    r = os.path.join(BAU, KENN, "release"); neu = os.path.join(r, "fertig.exe"); shutil.copy(os.path.join(r, "studio3d.exe"), neu); passt(neu); ressourcen(neu); shutil.copy(neu, os.path.join(Z, NAME + ".exe"))
+    markt()
     print("App:", os.path.join(Z, NAME + ".exe"), os.path.getsize(neu) // 1024, "KB")
     if "--installer" in sys.argv: installer()

@@ -1,5 +1,5 @@
 """CAD-Kern von 3D Studio: rechnet ein Projekt (Parameter + Bauschritte) in Körper um.
-Nutzt die CAD-Werkzeuge (orte.py) (modell.py, pruef.py). Läuft als eigener Prozess, siehe server.py.
+Nutzt die CAD-Werkzeuge (orte.py) (modell.py, pruef.py). Läuft als eigener Prozess, siehe dienst.py.
 
 Projekt: {"name", "params": [{"name", "wert"}], "schritte": [{"id", "typ", "name", "aktiv", "p": {...}}]}
 Zahlen in "p" sind Text und dürfen Formeln mit Parametern sein ("B/2 - W").
@@ -489,6 +489,75 @@ def a_ansicht(q):
         blatt(T, os.path.join(d, "b.png"), schnitt=(q.get("achse", "y"), q.get("bei")), px=360)
         return {"png": base64.b64encode(open(os.path.join(d, "b.png"), "rb").read()).decode()}
 
+def _roh(pfad):
+    """Ecken und Dreiecke einer Netzdatei, wie sie sind: Zur Ansicht muss nichts wasserdicht sein."""
+    if pfad.lower().endswith(".b64.txt"):                                          # Einbau-Ansichten aus Claude Code
+        q = np.frombuffer(base64.b64decode(open(pfad, encoding="ascii").read()), np.uint8); n = int.from_bytes(q[80:84].tobytes(), "little")
+        if len(q) != 84 + 50 * n: raise ValueError(f"„{os.path.basename(pfad)}“ ist unvollständig")
+        return [("", np.frombuffer(q[84:].tobytes(), np.dtype([("n", "<f4", 3), ("p", "<f4", (3, 3)), ("a", "<u2")]))["p"].reshape(-1, 3).astype(float), np.arange(3 * n).reshape(-1, 3))]
+    return [(t["name"], np.asarray(t["v"], float), np.asarray(t["f"], np.int64)) for t in netzdatei.lade(pfad)]
+
+def a_vorschau(q):
+    """Zusammenstellung aus Körpern des Modells, Dateien und Umgebung. Teile können gefärbt, durchsichtig und verschoben sein."""
+    o = q.get("ordner", ""); doc = q.get("doc") or {"params": [], "schritte": []}; mit = any(t.get("koerper") for t in q["teile"]); K, _, werte, _, _ = baue(doc if mit else {**doc, "schritte": []}, o); z = Werte(werte); out, hinweise = [], []
+    for n, t in enumerate(q["teile"]):
+        pos, rot = ([z(x) for x in (t.get(k) or [0, 0, 0])] for k in ("pos", "drehung")); fest = any(pos) or any(rot); lage = repr((pos, rot)) if fest else ""; F = []
+        for i in t.get("koerper") or []:
+            if i in K: F.append((K[i]["key"], K[i]["form"]))
+            else: hinweise.append(f"{t['name']}: Den Körper „{i}“ gibt es nicht mehr")
+        if t.get("schritte"):
+            U, _, _, pf, fe = baue({"name": "", "params": doc.get("params", []) + (t.get("params") or []), "schritte": t["schritte"]}, o)
+            if fe or pf: raise ValueError(f"{t['name']}: " + "; ".join([*fe.values(), *pf.values()]))
+            F += [(u["key"], u["form"]) for u in U.values()]
+        g = {"nr": n, "name": t["name"], "farbe": t["farbe"], "deckkraft": t["deckkraft"], "fremd": t["fremd"]}
+        for m, (key, s) in enumerate(F):
+            if fest: s = setze(s, pos, rot); key += hashlib.sha1(lage.encode()).hexdigest()[:8]
+            out.append({**g, "id": f"v{n}_{m}", "key": key, "rahmen": [round(float(x), 3) for x in rahmen(s)], "art": "netz" if netzk(s) else "exakt", "netz": netz_fuer(key, s), "_f": s})
+        V, D, ab = [], [], 0
+        for p in t.get("dateien") or []:
+            if not os.path.isfile(p): hinweise.append(f"{t['name']}: Die Datei „{os.path.basename(p)}“ fehlt"); continue
+            if p.lower().endswith((".step", ".stp")):
+                s = setze(norm(import_step(p)), pos, rot); key = hashlib.sha1((p + str(os.path.getmtime(p)) + lage).encode()).hexdigest()[:16]
+                out.append({**g, "id": f"v{n}_s{len(out)}", "key": key, "rahmen": [round(float(x), 3) for x in rahmen(s)], "art": "exakt", "netz": netz_fuer(key, s), "_f": s}); continue
+            for name, v, f in _roh(p):
+                if t.get("nur") and not any(w.lower() in name.lower() for w in t["nur"]): continue
+                V.append(v); D.append(f + ab); ab += len(v)
+        if t.get("dateien") and t.get("nur") and not V: raise ValueError(f"{t['name']}: In der Datei gibt es kein Teil mit diesem Namen")
+        if V:
+            v = np.vstack(V); f = np.vstack(D); M = matrix(pos, rot); v = v @ M[:, :3].T + M[:, 3]
+            out.append({**g, "id": f"v{n}_n", "key": f"v{n}", "rahmen": [*map(float, v.min(0)), *map(float, v.max(0))], "art": "netz", "netz": {"vb": b64(v, "<f4"), "fb": b64(f, "<u4")}, "_f": (v, f)})
+    if not out: raise ValueError("In dieser Vorschau ist nichts mehr zu sehen" + (". " + "; ".join(hinweise) if hinweise else ""))
+    r = {"hinweise": hinweise}
+    if q.get("bild"): r["png"] = vorschaubild([(k["_f"], k["farbe"], k["deckkraft"]) for k in out])
+    for k in out:
+        del k["_f"]
+        if q.get("ohne_netz"): del k["netz"]
+    return {**r, "koerper": out}
+
+def vorschaubild(teile, px=440):
+    """Vier Blicke nebeneinander als PNG. Durchsichtiges liegt als Schleier über dem, was dahinter steckt."""
+    import io
+    from PIL import Image, ImageDraw
+    fest, alle = [], []; E = np.vstack([[s[0].min(0), s[0].max(0)] if isinstance(s, tuple) else rahmen(s).reshape(2, 3) for s, _, _ in teile])
+    lo, hi = E.min(0), E.max(0); fein = float(max(hi - lo)) / px / 3; ecken = np.array([[(lo, hi)[i >> k & 1][k] for k in range(3)] for i in range(8)]); halt = (ecken, np.zeros((0, 3), np.int64), np.zeros((0, 3)), np.zeros(3))   # hält beide Bilder im selben Ausschnitt
+    for s, farbe, dk in teile:
+        if isinstance(s, tuple):
+            v, t = s; _, e, j = np.unique(np.round(v, 4), axis=0, return_index=True, return_inverse=True); t = j.ravel()[t]; v = v[e]; m = None
+            try: m = m3.Manifold(m3.Mesh(v.astype(np.float32), t.astype(np.uint32))); m = None if m.is_empty() else m
+            except Exception: pass
+        else: m = mf(s)
+        if m is not None: v, t, n, _ = md._netz(m.simplify(fein))
+        else:
+            n = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]); l = np.linalg.norm(n, axis=1); ok = l > 1e-9; t = t[ok]; n = n[ok] / l[ok][:, None]
+        k = (v, t, n, np.array([int(farbe[i:i + 2], 16) for i in (1, 3, 5)], float)); alle.append((k, dk))
+        if dk >= 0.95: fest.append(k)
+    d = hi - lo; B = Image.new("RGB", (2 * px, 2 * px), "white"); D = ImageDraw.Draw(B)
+    for i, (bl, au, txt) in enumerate([((-1, 1.4, -0.9), (0, 0, 1), f"Iso  {d[0]:.0f} x {d[1]:.0f} x {d[2]:.0f} mm"), ((0, 1, 0), (0, 0, 1), "Vorne"), ((-1, 0, 0), (0, 0, 1), "Rechts"), ((0, 0, -1), (0, 1, 0), "Oben")]):
+        b = md._bild([halt, *fest], bl, au, px).astype(float) if fest else np.full((px, px, 3), 255.0)
+        for k, dk in sorted((a for a in alle if a[1] < 0.95), key=lambda a: -a[1]): s = md._bild([halt, k], bl, au, px).astype(float); da = (s < 254).any(2); b[da] = b[da] * (1 - dk) + s[da] * dk
+        x, y = i % 2 * px, i // 2 * px; B.paste(Image.fromarray(b.clip(0, 255).astype(np.uint8)), (x, y)); D.text((x + 6, y + 4), txt, fill="black"); D.rectangle((x, y, x + px - 1, y + px - 1), outline="#cccccc")
+    s = io.BytesIO(); B.save(s, "PNG"); return base64.b64encode(s.getvalue()).decode()
+
 def a_geometrie(q):
     """Kanten und Flächen eines Körpers mit Mittelpunkten, zum Auswählen in Schritten."""
     K = baue(q["doc"], q.get("ordner", ""))[0]; i = q.get("koerper") or (list(K)[-1] if K else None)
@@ -579,7 +648,7 @@ def prozess(rohr):
     while True:
         try: art, q = rohr.recv()
         except EOFError: return
-        try: rohr.send((True, {"bauen": a_bauen, "pruefen": a_pruefen, "export": a_export, "ansicht": a_ansicht, "geometrie": a_geometrie}[art](q)))
+        try: rohr.send((True, {"bauen": a_bauen, "pruefen": a_pruefen, "export": a_export, "ansicht": a_ansicht, "geometrie": a_geometrie, "vorschau": a_vorschau}[art](q)))
         except Exception as e:
             if not isinstance(e, ValueError): traceback.print_exc()
             rohr.send((False, deutsch(e)))

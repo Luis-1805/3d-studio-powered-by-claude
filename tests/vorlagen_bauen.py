@@ -1,4 +1,4 @@
-"""Erzeugt web/vorlagen.json (Startvorlagen). Nach Änderungen: python tests/vorlagen_bauen.py && python tests/test_kern.py"""
+"""Erzeugt daten/vorlagen.json (Startvorlagen). Nach Änderungen: python tests/vorlagen_bauen.py && python tests/test_kern.py"""
 import json, os
 def S(id, typ, name, **p): return {"id": id, "typ": typ, "name": name, "aktiv": True, "p": p}
 def P(*z): return [{"name": n, "wert": str(w), "notiz": t} for n, w, t in z]
@@ -23,4 +23,4 @@ V.append({"name": "Drehknauf", "text": "Griffmulden und Mutternfalle", "params":
 V.append({"name": "Schraube und Mutter", "text": "Druckbares Gewinde mit Spiel", "params": P(("D", 20, "Gewinde-Ø"), ("St", 2.5, "Steigung"), ("L", 30, "Länge"), ("SW", 30, "Schlüsselweite"), ("Spiel", 0.25, "Spiel je Seite")),
  "schritte": [S("a1", "prisma", "Schraube", n="6", sw="SW", h="8", op="neu"), S("a2", "gewinde", "Gewinde außen", d="D", s="St", l="L", op="plus", ziel="a1", z="8 - 0.5"),
   S("a3", "prisma", "Mutter", n="6", sw="SW", h="12", op="neu", x="SW + 12"), S("a4", "gewinde", "Gewinde innen", d="D", s="St", l="12", innen=True, spiel="Spiel", op="minus", ziel="a3", x="SW + 12")]})
-json.dump(V, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "vorlagen.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+json.dump(V, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "daten", "vorlagen.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)

@@ -1,19 +1,23 @@
-"""Startet den Server mit leerem Projektordner und prüft Speichern, Import, Export, Bambu-Slicen und Zugriffsschutz. Aufruf: python tests/test_server.py"""
-import base64, http.client, json, os, subprocess, sys, tempfile, time
-H = os.path.dirname(os.path.abspath(__file__)); D = tempfile.mkdtemp(); K = tempfile.mkdtemp(); PORT = 8398
+"""Startet den Dienst mit leerem Projektordner und prüft Speichern, Import, Export, Bambu-Slicen und Zugriffsschutz. Aufruf: python tests/test_dienst.py"""
+import base64, json, os, queue, subprocess, sys, tempfile, threading, time
+H = os.path.dirname(os.path.abspath(__file__)); D = tempfile.mkdtemp(); K = tempfile.mkdtemp()
 
-srv = subprocess.Popen([sys.executable, os.path.join(H, "..", "server.py"), "--port", str(PORT), "--daten", D], env={**os.environ, "STUDIO_KORB_TEST": K, "STUDIO_TEST": "1", "STUDIO_CLAUDE_TEST": os.path.join(H, "claude_attrappe.py")}, stdout=subprocess.DEVNULL); ok = 0; schlecht = []
+srv = subprocess.Popen([sys.executable, os.path.join(H, "..", "dienst.py"), "--daten", D], env={**os.environ, "STUDIO_KORB_TEST": K, "STUDIO_TEST": "1", "STUDIO_CLAUDE_TEST": os.path.join(H, "claude_attrappe.py")}, stdin=subprocess.PIPE, stdout=subprocess.PIPE); ok = 0; schlecht = []
 def soll(n, w):
     global ok
     if w: ok += 1
     else: schlecht.append(n)
-def ruf(p, d=None, kopf=None):
-    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=180); c.request("POST" if d is not None else "GET", p, json.dumps(d) if d is not None else None, {"X-Studio": "1", **(kopf or {})}); r = c.getresponse(); b = r.read(); return r.status, (json.loads(b) if "json" in r.headers.get("Content-Type", "") else b)
+NR, WARTET, ER, sl = [0], {}, [], threading.Lock()
+def lese():
+    for z in srv.stdout:
+        d = json.loads(z); (WARTET.pop(d["nr"]).put(d) if "nr" in d else ER.append(d))
+threading.Thread(target=lese, daemon=True).start()
+def ruf(p, d=None):
+    q = queue.Queue()
+    with sl: NR[0] += 1; n = NR[0]; WARTET[n] = q; srv.stdin.write((json.dumps({"nr": n, "was": p.removeprefix("/api/"), "q": d or {}}) + "\n").encode()); srv.stdin.flush()
+    r = q.get(timeout=180); return (200, r["gut"]) if "gut" in r else (404 if r["fehler"].startswith("Unbekannt: ") else 400, r)
 try:
-    for _ in range(50):
-        try: ruf("/"); break
-        except OSError: time.sleep(.2)
-    v = next(x for x in json.load(open(os.path.join(H, "..", "web", "vorlagen.json"), encoding="utf-8")) if x["name"] == "Dose mit Deckel")
+    v = next(x for x in json.load(open(os.path.join(H, "..", "daten", "vorlagen.json"), encoding="utf-8")) if x["name"] == "Dose mit Deckel")
     s, r = ruf("/api/neu", {"name": "Test: Dose/1", "doc": v}); i = r["id"]; soll("Name bereinigt", s == 200 and ":" not in i and "/" not in i)
     doc = r["doc"]; doc["params"][0]["wert"] = "90"; soll("Speichern", ruf("/api/speichern", {"id": i, "doc": doc})[0] == 200); soll("Laden", ruf("/api/laden", {"id": i})[1]["doc"]["params"][0]["wert"] == "90")
     ruf("/api/version", {"id": i, "art": "sichern", "notiz": "passt"}); vs = ruf("/api/version", {"id": i, "art": "liste"})[1]["versionen"]; soll(f"Version {vs}", [x["text"] for x in vs][0] == "passt" and "Projekt angelegt" in vs[-1]["text"] and ruf("/api/version", {"id": i, "art": "laden", "version": vs[0]["id"]})[1]["doc"]["params"][0]["wert"] == "90")
@@ -59,7 +63,7 @@ try:
     P = ruf("/api/neu", {"name": "KI"})[1]["id"]
     def mcp(*rufe, extra=("--projekt",)):
         z = [json.dumps({"jsonrpc": "2.0", "id": n, "method": "tools/call", "params": {"name": w, "arguments": a}}) for n, (w, a) in enumerate(rufe)]
-        r = subprocess.run([sys.executable, os.path.join(H, "..", "mcp_studio.py"), "--port", str(PORT), *(["--ablage"] if "--ablage" in extra else ["--projekt", P, *[x for x in extra if x == "--code"]])], input="\n".join(z), capture_output=True, text=True, encoding="utf-8", timeout=600); return [json.loads(l)["result"] for l in r.stdout.splitlines()]
+        r = subprocess.run([sys.executable, os.path.join(H, "..", "mcp_studio.py"), "--daten", D, *(["--ablage"] if "--ablage" in extra else ["--projekt", P, *[x for x in extra if x == "--code"]])], input="\n".join(z), capture_output=True, text=True, encoding="utf-8", timeout=600); return [json.loads(l)["result"] for l in r.stdout.splitlines()]
     q = lambda i, typ, **p: {"tu": "hinzufuegen", "id": i, "typ": typ, "p": p}
     r = mcp(("projekt_aendern", {"notiz": "Platte mit Loch", "params": [{"name": "B", "wert": 50}], "schritte": [q("platte", "quader", b="B", t=30, h=5), q("loch1", "loch", d=6, z=5)]}),
             ("geometrie", {}), ("projekt_aendern", {"notiz": "Kante", "schritte": [q("rund", "rundung", punkte=[{"m": [25, 15, 2.5]}], r=4)]}), ("projekt_aendern", {"notiz": "zu gross", "schritte": [q("kaputt", "rundung", wahl="alle", r=40)]}),
@@ -101,7 +105,7 @@ try:
         time.sleep(.1)
     V = c["verlauf"]; q0 = next((e for e in V if e.get("art") == "frage"), {}); b0 = next((e for e in V if e.get("art") == "bild"), {}); du = [e for e in V if e["wer"] == "du"][-1]
     soll(f"Modell gewählt {V[-1]}", "m=claude-opus-5-5 e=high" in V[-1]["text"] and c["modell"] == "claude-opus-5-5" and c["aufwand"] == "high"); soll(f"Bild und Frage im Chat {V[-5:]}", b0.get("text") == "So sieht es aus" and [o["titel"] for o in q0["fragen"][0]["optionen"]] == ["2 mm", "3 mm"])
-    from urllib.parse import quote; cb = lambda n: ruf(f"/api/chatbild?id={quote(P)}&n={quote(n)}"); soll("Chatbilder", cb(b0["bild"])[1][:4] == b"\x89PNG" and cb(du["bilddateien"][0])[1] == base64.b64decode(PNG) and cb("../projekt.json")[0] == 404 and cb("chat_x.png")[0] == 404)
+    cb = lambda n: (lambda s, r: (s, open(r["bild"], "rb").read() if s == 200 else b""))(*ruf("/api/chatbild", {"id": P, "n": n})); soll("Chatbilder", cb(b0["bild"])[1][:4] == b"\x89PNG" and cb(du["bilddateien"][0])[1] == base64.b64decode(PNG) and cb("../projekt.json")[0] == 400 and cb("chat_x.png")[0] == 400)
     ruf("/api/chat_senden", {"id": P, "text": "3 mm", "antwort": {"fid": q0["fid"], "wahl": [["3 mm"]]}}); time.sleep(1.5); c = ruf("/api/chat", {"id": P})[1]; soll("Antwort gemerkt", next(e for e in c["verlauf"] if e.get("art") == "frage").get("antwort") == [["3 mm"]])
     soll("Frage nur im Chat", bool(mcp(("frage_stellen", {"fragen": [{"frage": "a", "optionen": [{"titel": "b"}, {"titel": "c"}]}]}))[0].get("isError")))
     soll("Kein Leeren des Chats", ruf("/api/chat_neu", {"id": P})[0] == 404 and len(ruf("/api/chat", {"id": P})[1]["verlauf"]) > 2); chat("neu"); n0 = len(ruf("/api/chat", {"id": P})[1]["verlauf"])
@@ -179,7 +183,7 @@ try:
     la = lambda n, l: ruf("/api/download", {"pfad": os.path.join(F, n), "link": l}); l2 = "https://makerworld.com/en/models/99-x"; mf("Direkt.3mf", "d"); r = la("Direkt.3mf", l2 + "#profileId-3")[1]; soll(f"Direkter Download {r}", r["neu"] and pj()[r["projekt"]] == {"link": l2})
     mf("Profil B.3mf", "d2"); r2 = la("Profil B.3mf", "https://makerworld.com/de/models/99"); soll(f"Gleiche Seite, gleiches Projekt {r2}", r2[1]["projekt"] == r["projekt"] and not r2[1]["neu"] and orig(r["projekt"]) == ["Direkt.3mf", "Profil B.3mf"]); soll("Gleiche Datei nur einmal", not la("Direkt.3mf", l2)[1]["neu"] and len(orig(r["projekt"])) == 2)
     open(os.path.join(F, "bild.png"), "wb").write(b"x"); soll("Kein Modell", la("bild.png", l2)[0] == la("fehlt.stl", l2)[0] == 400); n0 = set(pj()); time.sleep(5); soll(f"Nicht doppelt gemeldet {set(pj()) - n0}", set(pj()) == n0)
-    soll("Kein Abruf von MakerWorld", all(ruf("/api/" + n, {})[0] == 404 for n in ("mw_suchen", "mw_laden", "mw_konto", "mw_sammlungen", "claude_anmelden")) and ruf("/api/mwbild?u=https://makerworld.com/x")[0] == 404)
+    soll("Kein Abruf von MakerWorld", all(ruf("/api/" + n, {})[0] == 404 for n in ("mw_suchen", "mw_laden", "mw_konto", "mw_sammlungen", "claude_anmelden")))
     sys.path.insert(0, os.path.join(H, "..")); import claude_chat; soll("Claude gesperrt", "makerworld.com" in claude_chat.GESPERRT)
     lg = ruf("/api/neu", {"name": "X2D Cable Management & Filament Track Switch Mount – eigene Fassung"}); soll(f"Langer Name {lg}", lg[0] == 200 and lg[1]["id"] == lg[1]["id"].strip() and ruf("/api/laden", {"id": lg[1]["id"]})[0] == 200)
     import glob, shutil; m3 = glob.glob(os.path.join(D, "**", "export", "**", "*.3mf"), recursive=True)[0]
@@ -224,7 +228,12 @@ try:
     # Skripte und Code ohne Nachfrage, nur nach Einstellung des Nutzers
     soll("Fragt zuerst", D0["freigabe"] == "fragen" and st(freigabe="unsinn")[1]["freigabe"] == "fragen"); st(freigabe="alle"); P = "Druckerwahl"; r = mcp(("projekt_aendern", {"notiz": "Code 2", "schritte": [q("c2", "code", code="teil = Box(4, 4, 4)")]})); soll(f"Code ohne Frage {r}", not r[0].get("isError")); st(freigabe="fragen")
     # Schutz
-    soll("Projektpfad", ruf("/api/laden", {"id": "../x"})[0] == 400); soll("Fremde Datei", ruf("/api/netz", {"pfad": r"C:\Windows\win.ini"})[0] == 400); soll("Web-Pfad", ruf("/../server.py")[0] == 404 and ruf("/%2e%2e/server.py")[0] == 404)
-    soll("Fremder Host", ruf("/api/laden", {"id": i}, {"Host": "boese.example"})[0] == 403); soll("Fremde Seite", ruf("/api/bauen", {}, {"Origin": "https://boese.example"})[0] == 403); soll("Ohne Kopfzeile", ruf("/api/bauen", {}, {"X-Studio": ""})[0] == 403)
+    soll("Projektpfad", ruf("/api/laden", {"id": "../x"})[0] == 400); soll("Fremde Datei", ruf("/api/netz", {"pfad": r"C:\Windows\win.ini"})[0] == 400)
+    from multiprocessing.connection import Client; from multiprocessing import AuthenticationError; lt = json.load(open(os.path.join(D, "_cache", "leitung.json")))
+    def fremd(k):
+        try: c = Client(lt["pipe"], authkey=k); c.send_bytes(b'["bibliothek", {}]'); return "gut" in json.loads(c.recv_bytes())
+        except (AuthenticationError, OSError, EOFError): return False
+    soll("Pipe nur mit Schlüssel", not fremd(b"falsch") and fremd(lt["schluessel"].encode()))
+    ns = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, errors="replace").stdout; soll("Kein offener Port", not [z for z in ns.splitlines() if z.split()[-1:] == [str(srv.pid)]])
 finally: srv.kill()
 print(ok, "Prüfungen ok"); print("\n".join("FEHLER " + s for s in schlecht)); sys.exit(bool(schlecht))

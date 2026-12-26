@@ -1,15 +1,22 @@
 //! Installer und Deinstallation von 3D Studio Powered by Claude. Installiert nur für den angemeldeten Benutzer, ohne Adminrechte und ohne Internet.
 //! Aufbau der Datei: dieses Programm, dann mehrere xz-Blöcke, dann ihre Längen (u64), deren Anzahl (u32) und "3DSTUDIO".
-//! Schalter: /S (ohne Fragen), /D=<Ordner> (muss zuletzt stehen), --entfernen
+//! Schalter: /S (ohne Fenster), /update (nur Fortschritt, ohne Fragen), /start (danach das Studio öffnen), /D=<Ordner> (muss zuletzt stehen, Leerzeichen gehen mit und ohne Anführungszeichen), --entfernen
+//! Für Tests: STUDIO_PROBE=<Ordner> legt die Verknüpfungen dort ab statt im echten Startmenü.
+//! Das Fenster steht in fenster.rs. Klappt es nicht (kein OpenGL), übernehmen die einfachen Dialoge hier.
 #![windows_subsystem = "windows"]
+mod fenster; #[path = "../../src/stil.rs"] #[allow(dead_code)] mod stil; #[path = "../../src/symbole.rs"] #[allow(dead_code)] mod symbole;
+/// Den Testzugang hat nur die App
+mod testzugang { pub fn merke(_: &eframe::egui::Ui, _: &str, _: eframe::egui::Rect) {} }
 use std::{
     ffi::{c_void, OsStr}, fs, io::{self, Read, Seek, SeekFrom, Write}, os::windows::{ffi::OsStrExt, process::CommandExt}, path::{Component, Path, PathBuf}, process::{exit, Command},
-    ptr::{null, null_mut}, sync::{atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, Mutex}, thread, time::Duration,
+    ptr::{null, null_mut}, sync::{atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::Relaxed}, Mutex}, thread, time::Duration,
 };
 const NAME: &str = "3D Studio Powered by Claude";
 const EXE: &str = "3D Studio Powered by Claude.exe";
+const BEDARF: u64 = 1_100_000_000;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SCHLUESSEL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\3DStudioPoweredByClaude";
+const EIGEN: &str = "3D-Studio-PbC"; const KENN: &str = "3DStudioPoweredByClaude"; const PROJEKTE: &str = r"Dokumente\3D Studio";
 const LEISE: u32 = 0x0800_0000;
 
 #[repr(C, packed)]
@@ -19,13 +26,32 @@ struct Knopf { id: i32, text: *const u16 }
 #[link(name = "comctl32.dll", kind = "raw-dylib", modifiers = "+verbatim")]
 extern "system" { fn TaskDialogIndirect(d: *const Dialog, knopf: *mut i32, radio: *mut i32, haken: *mut i32) -> i32; }
 #[link(name = "user32")]
-extern "system" { fn MessageBoxW(w: isize, t: *const u16, k: *const u16, a: u32) -> i32; fn SendMessageW(w: isize, m: u32, a: usize, b: isize) -> isize; fn FindWindowW(k: *const u16, t: *const u16) -> isize; fn PostMessageW(w: isize, m: u32, a: usize, b: isize) -> i32; }
+extern "system" { fn MessageBoxW(w: isize, t: *const u16, k: *const u16, a: u32) -> i32; fn SendMessageW(w: isize, m: u32, a: usize, b: isize) -> isize; }
 #[link(name = "kernel32")]
-extern "system" { fn GetModuleHandleW(n: *const u16) -> isize; }
+extern "system" { fn GetModuleHandleW(n: *const u16) -> isize; fn CreateMutexW(a: *const c_void, b: i32, n: *const u16) -> isize; fn CreateEventW(a: *const c_void, hand: i32, an: i32, n: *const u16) -> isize; fn GetLastError() -> u32; fn CloseHandle(h: isize) -> i32; fn WaitForSingleObject(h: isize, ms: u32) -> u32; fn GetDiskFreeSpaceExW(p: *const u16, frei: *mut u64, ganz: *mut u64, alle: *mut u64) -> i32; }
 #[link(name = "advapi32.dll", kind = "raw-dylib", modifiers = "+verbatim")]
 extern "system" { fn RegSetKeyValueW(k: isize, unter: *const u16, wert: *const u16, art: u32, d: *const c_void, n: u32) -> i32; fn RegDeleteTreeW(k: isize, unter: *const u16) -> i32; }
 const HKCU: isize = 0x8000_0001u32 as i32 as isize;
 fn weit(t: &str) -> Vec<u16> { OsStr::new(t).encode_wide().chain([0]).collect() }
+
+/// Solange der Installer läuft, wartet ein neu gestartetes Studio: Es sieht den Mutex, bittet über das Ereignis um einen Start danach und beendet sich.
+static SPERRE: AtomicIsize = AtomicIsize::new(0); static MUTEX: AtomicIsize = AtomicIsize::new(0);
+/// Falsch, wenn schon ein Installer läuft
+fn sperre() -> bool { unsafe { let m = CreateMutexW(null(), 0, weit(&format!("{KENN}-Setup")).as_ptr()); if GetLastError() == 183 { CloseHandle(m); return false } MUTEX.store(m, Relaxed); SPERRE.store(CreateEventW(null(), 0, 0, weit(&format!("{KENN}-Start")).as_ptr()), Relaxed) } true }
+/// Ab jetzt darf das Studio wieder starten
+fn frei() { let m = MUTEX.swap(0, Relaxed); if m != 0 { unsafe { CloseHandle(m); } } }
+fn soll_starten() -> bool { let h = SPERRE.load(Relaxed); h != 0 && unsafe { WaitForSingleObject(h, 0) } == 0 }
+/// Freier Platz auf dem Laufwerk des Ziels. Lässt er sich nicht ermitteln, steht er der Installation nicht im Weg
+fn platz(z: &Path) -> u64 { let mut o = z; while !o.is_dir() { let Some(p) = o.parent() else { return u64::MAX }; o = p } let mut f = 0u64; if unsafe { GetDiskFreeSpaceExW(weit(&o.to_string_lossy()).as_ptr(), &mut f, null_mut(), null_mut()) } == 0 { u64::MAX } else { f } }
+/// Programme, mit denen das Studio zusammenarbeitet: Name, wozu, vorhanden, Webseite
+fn helfer() -> Vec<(&'static str, &'static str, bool, &'static str)> {
+    let u = |k: &str| PathBuf::from(std::env::var_os(k).unwrap_or_default()); let im_pfad = |n: &str| std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|o| o.join(n).is_file())); let pf = u("ProgramFiles");
+    vec![("Claude Code", "Damit Claude im Studio mitbauen kann. Dazu brauchst du ein Claude-Konto.", im_pfad("claude.exe") || im_pfad("claude.cmd") || u("USERPROFILE").join(r".local\bin\claude.exe").is_file() || u("APPDATA").join(r"npm\claude.cmd").is_file() || u("APPDATA").join(r"Claude\claude-code").is_dir() || fs::read_dir(u("LOCALAPPDATA").join("Claude-Data")).is_ok_and(|l| l.flatten().any(|o| o.path().join("claude-code").is_dir())), "https://claude.com/claude-code"),
+        ("Bambu Studio", "Zum Slicen und Drucken.", pf.join(r"Bambu Studio\bambu-studio.exe").is_file(), "https://bambulab.com/de/download/studio"), ("Git", "Hebt frühere Stände deiner Projekte als Versionen auf.", im_pfad("git.exe") || pf.join(r"Git\cmd\git.exe").is_file() || u("LOCALAPPDATA").join(r"Programs\Git\cmd\git.exe").is_file(), "https://git-scm.com/download/win")]
+}
+/// Entfernen läuft aus einer Kopie im Temp-Ordner, damit der Programmordner ganz verschwinden kann
+/// Jede Kopie heißt anders, weil die vorige noch offen sein kann. Alte räumt die nächste weg
+fn kopie_entfernen(ich: &Path, leise: bool) -> Result<(), String> { let o = std::env::temp_dir(); let vorn = format!("{KENN}-entfernen"); if let Ok(l) = fs::read_dir(&o) { for d in l.flatten().filter(|d| d.file_name().to_string_lossy().starts_with(&vorn)) { let _ = fs::remove_file(d.path()); } } let k = o.join(format!("{vorn}-{}.exe", std::process::id())); fs::copy(ich, &k).map_err(|e| e.to_string())?; Command::new(&k).args(["--entfernen", "--aus"]).arg(ich.parent().unwrap_or(Path::new("."))).args(leise.then_some("/S")).current_dir(std::env::temp_dir()).spawn().map(|_| ()).map_err(|e| e.to_string()) }
 
 /// Dialog mit eigenen Knöpfen (id, Text). Gibt den gedrückten Knopf und den Haken zurück.
 fn frage(kopf: &str, text: &str, knoepfe: &[(i32, &str)], haken: Option<&str>, fuss: &str) -> (i32, bool) {
@@ -64,9 +90,9 @@ fn powershell(skript: &str, umgebung: &[(&str, &str)]) -> Result<(), String> {
     if r.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&r.stderr).trim().to_string()) }
 }
 /// Schließt eine laufende App und ihren Rechenkern. Betrifft nur Programme aus diesem Ordner.
+/// Schließt nur, was aus dem Zielordner läuft: erst freundlich, damit das Studio noch sichern kann, nach 25 Sekunden mit Nachdruck
 fn beende(ziel: &Path) {
-    for t in [NAME.to_string(), format!("{NAME} (Testzugang offen)")] { let w = unsafe { FindWindowW(null(), weit(&t).as_ptr()) }; if w != 0 { unsafe { PostMessageW(w, 0x10, 0, 0); } thread::sleep(Duration::from_secs(2)); } }
-    let _ = powershell("$z = $env:STUDIO_ZIEL.TrimEnd('\\') + '\\'; Get-Process | Where-Object { $_.Id -ne [int]$env:STUDIO_ICH -and $_.Path -and $_.Path.StartsWith($z, 'OrdinalIgnoreCase') } | ForEach-Object { $_ | Stop-Process -Force; $_.WaitForExit(5000) | Out-Null }; exit 0", &[("STUDIO_ZIEL", &ziel.to_string_lossy()), ("STUDIO_ICH", &std::process::id().to_string())]);
+    let _ = powershell("$z = $env:STUDIO_ZIEL.TrimEnd('\\') + '\\'; $l = @(Get-Process | Where-Object { $_.Id -ne [int]$env:STUDIO_ICH -and $_.Path -and $_.Path.StartsWith($z, 'OrdinalIgnoreCase') }); $l | ForEach-Object { $null = $_.CloseMainWindow() }; $t = Get-Date; foreach ($p in $l) { $r = 25000 - ((Get-Date) - $t).TotalMilliseconds; if (-not $p.WaitForExit([int][Math]::Max(0, $r))) { $p | Stop-Process -Force; $p.WaitForExit(5000) | Out-Null } }; exit 0", &[("STUDIO_ZIEL", &ziel.to_string_lossy()), ("STUDIO_ICH", &std::process::id().to_string())]);
 }
 fn sicher(z: &Path, rel: &str) -> Result<PathBuf, String> {
     let p = Path::new(rel); if rel.is_empty() || p.components().any(|c| !matches!(c, Component::Normal(_))) { return Err(format!("Ungültiger Pfad {rel}")) } Ok(z.join(p))
@@ -90,6 +116,12 @@ fn paket(pfad: &Path) -> io::Result<Paket> {
 struct Zaehler<R>(R);
 impl<R: Read> Read for Zaehler<R> { fn read(&mut self, b: &mut [u8]) -> io::Result<usize> { let n = self.0.read(b)?; STAND.fetch_add(n as u64, Relaxed); Ok(n) } }
 /// Ein Block: beliebig oft [Länge des Pfads u32, Pfad, Größe u64, Inhalt], Ende bei Länge 0.
+/// Beiseitegeschobene Dateien, die beim Überschreiben noch in Gebrauch waren
+static ALT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Legt eine Datei neu an. Läuft sie gerade (das Studio wurde mitten im Update gestartet), lässt Windows sie nicht überschreiben, wohl aber umbenennen
+fn neue_datei(z: &Path, rel: &str) -> Result<fs::File, String> {
+    fs::File::create(z).or_else(|e| { for i in 0..9 { let n = format!("{rel}.alt{i}"); let a = z.with_file_name(format!("{}.alt{i}", z.file_name().unwrap_or_default().to_string_lossy())); let _ = fs::remove_file(&a); if fs::rename(z, &a).is_ok() { ALT.lock().unwrap().push(n); return fs::File::create(z) } } Err(e) }).map_err(|e| format!("{}: {e}", z.display()))
+}
 fn packe_aus(quelle: &Path, (ort, laenge): (u64, u64), ziel: &Path, namen: &Mutex<Vec<String>>) -> Result<(), String> {
     let s = |e: io::Error| e.to_string(); let mut f = fs::File::open(quelle).map_err(s)?; f.seek(SeekFrom::Start(ort)).map_err(s)?;
     let mut r = lzma_rust2::XzReader::new(io::BufReader::with_capacity(1 << 18, Zaehler(f.take(laenge))), false);
@@ -97,7 +129,7 @@ fn packe_aus(quelle: &Path, (ort, laenge): (u64, u64), ziel: &Path, namen: &Mute
         let mut b = [0u8; 4]; r.read_exact(&mut b).map_err(s)?; let n = u32::from_le_bytes(b) as usize; if n == 0 { io::copy(&mut r, &mut io::sink()).map_err(s)?; return Ok(()) } if n > 2000 { return Err("Beschädigtes Paket".into()) }
         let mut p = vec![0u8; n]; r.read_exact(&mut p).map_err(s)?; let rel = String::from_utf8(p).map_err(|e| e.to_string())?; let mut g = [0u8; 8]; r.read_exact(&mut g).map_err(s)?; let g = u64::from_le_bytes(g);
         let z = sicher(ziel, &rel)?; fs::create_dir_all(z.parent().unwrap()).map_err(s)?;
-        let mut a = fs::File::create(&z).map_err(|e| format!("{}: {e}", z.display()))?;
+        let mut a = neue_datei(&z, &rel)?;
         if io::copy(&mut (&mut r).take(g), &mut a).map_err(|e| format!("{}: {e}", z.display()))? != g { return Err("Das Paket ist unvollständig".into()) }
         namen.lock().unwrap().push(rel);
     }
@@ -109,11 +141,13 @@ fn installiere(ich: &Path, ziel: &Path, tisch: bool) -> Result<(), String> {
     thread::scope(|s| { let l: Vec<_> = p.bloecke.iter().map(|b| s.spawn(|| packe_aus(ich, *b, ziel, &namen))).collect(); l.into_iter().map(|h| h.join().unwrap_or(Err("Unerwarteter Fehler".into()))).collect::<Result<Vec<_>, _>>() })?;
     let mut neu = namen.into_inner().unwrap(); neu.push("Entfernen.exe".into()); neu.push("dateien.txt".into()); neu.sort();
     // Entfernen.exe ist dieses Programm ohne das Paket
-    let mut f = fs::File::open(ich).map_err(|e| e.to_string())?; let mut b = vec![0u8; p.exe as usize]; f.read_exact(&mut b).map_err(|e| e.to_string())?; fs::write(ziel.join("Entfernen.exe"), b).map_err(|e| e.to_string())?;
+    let mut f = fs::File::open(ich).map_err(|e| e.to_string())?; let mut b = vec![0u8; p.exe as usize]; f.read_exact(&mut b).map_err(|e| e.to_string())?; neue_datei(&ziel.join("Entfernen.exe"), "Entfernen.exe")?.write_all(&b).map_err(|e| e.to_string())?;
     let da: std::collections::HashSet<&String> = neu.iter().collect(); raeume(ziel, &alt.iter().filter(|a| !da.contains(a)).cloned().collect::<Vec<_>>());
+    neu.extend(std::mem::take(&mut *ALT.lock().unwrap()).into_iter().filter(|a| fs::remove_file(ziel.join(a)).is_err()));       // was noch läuft, räumt das nächste Update weg
     fs::write(ziel.join("dateien.txt"), neu.join("\n")).map_err(|e| e.to_string())?;
+    if let Some(p) = std::env::var_os("LOCALAPPDATA") { let e = Path::new(&p).join(EIGEN); for o in ["webview", "webview-test"] { let _ = fs::remove_dir_all(e.join(o)); } }       // Reste der Fassung 1.0
     let z = ziel.to_string_lossy().to_string();
-    powershell("$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; $o=@($w.SpecialFolders.Item('Programs')); if($env:STUDIO_TISCH -eq '1'){$o+=$w.SpecialFolders.Item('Desktop')}; foreach($p in $o){$l=$w.CreateShortcut((Join-Path $p ($env:STUDIO_NAME+'.lnk'))); $l.TargetPath=Join-Path $env:STUDIO_ZIEL $env:STUDIO_EXE; $l.WorkingDirectory=$env:STUDIO_ZIEL; $l.Description='3D-Modelle mit Claude entwerfen'; $l.Save()}", &[("STUDIO_ZIEL", &z), ("STUDIO_NAME", NAME), ("STUDIO_EXE", EXE), ("STUDIO_TISCH", if tisch { "1" } else { "0" })]).map_err(|e| format!("Verknüpfung: {e}"))?;
+    powershell("$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; $o=@($w.SpecialFolders.Item('Programs')); if($env:STUDIO_PROBE){$o=@($env:STUDIO_PROBE)}; if($env:STUDIO_TISCH -eq '1'){$o+=$w.SpecialFolders.Item('Desktop')}; foreach($p in $o){$l=$w.CreateShortcut((Join-Path $p ($env:STUDIO_NAME+'.lnk'))); $l.TargetPath=Join-Path $env:STUDIO_ZIEL $env:STUDIO_EXE; $l.WorkingDirectory=$env:STUDIO_ZIEL; $l.Description='3D-Modelle mit Claude entwerfen'; $l.Save()}", &[("STUDIO_ZIEL", &z), ("STUDIO_NAME", NAME), ("STUDIO_EXE", EXE), ("STUDIO_TISCH", if tisch { "1" } else { "0" })]).map_err(|e| format!("Verknüpfung: {e}"))?;
     let kb: u64 = neu.iter().filter_map(|n| fs::metadata(ziel.join(n)).ok()).map(|m| m.len()).sum::<u64>() / 1024;
     let text = |n: &str, t: String| { let d = weit(&t); unsafe { RegSetKeyValueW(HKCU, weit(SCHLUESSEL).as_ptr(), weit(n).as_ptr(), 1, d.as_ptr().cast(), d.len() as u32 * 2) } };
     let zahl = |n: &str, v: u32| unsafe { RegSetKeyValueW(HKCU, weit(SCHLUESSEL).as_ptr(), weit(n).as_ptr(), 4, (&v as *const u32).cast(), 4) };
@@ -123,31 +157,31 @@ fn installiere(ich: &Path, ziel: &Path, tisch: bool) -> Result<(), String> {
 fn entferne(ziel: &Path) -> Result<(), String> {
     let l = liste(ziel); if l.is_empty() { return Err("In diesem Ordner ist nichts installiert.".into()) }
     beende(ziel);
-    let _ = powershell("$w=New-Object -ComObject WScript.Shell; foreach($p in 'Programs','Desktop'){$f=Join-Path $w.SpecialFolders.Item($p) ($env:STUDIO_NAME+'.lnk'); if((Test-Path $f) -and $w.CreateShortcut($f).TargetPath.StartsWith($env:STUDIO_ZIEL,'OrdinalIgnoreCase')){Remove-Item $f}}", &[("STUDIO_NAME", NAME), ("STUDIO_ZIEL", &ziel.to_string_lossy())]);
+    let _ = powershell("$w=New-Object -ComObject WScript.Shell; $o=@($w.SpecialFolders.Item('Programs'),$w.SpecialFolders.Item('Desktop')); if($env:STUDIO_PROBE){$o=@($env:STUDIO_PROBE)}; foreach($p in $o){$f=Join-Path $p ($env:STUDIO_NAME+'.lnk'); if((Test-Path $f) -and $w.CreateShortcut($f).TargetPath.StartsWith($env:STUDIO_ZIEL,'OrdinalIgnoreCase')){Remove-Item $f}}", &[("STUDIO_NAME", NAME), ("STUDIO_ZIEL", &ziel.to_string_lossy())]);
     raeume(ziel, &l); let _ = fs::remove_dir_all(ziel.join("__pycache__")); let _ = fs::remove_dir(ziel);
-    if let Some(p) = std::env::var_os("LOCALAPPDATA") { let e = Path::new(&p).join("3D-Studio-PbC"); for o in ["webview", "webview-test", "makerworld", "makerworld-test"] { let _ = fs::remove_dir_all(e.join(o)); } let _ = fs::remove_file(e.join("fenster.txt")); let _ = fs::remove_dir(e); }
+    if let Some(p) = std::env::var_os("LOCALAPPDATA") { let e = Path::new(&p).join(EIGEN); for o in ["chromium", "chromium-test", "webview", "webview-test", "update"] { let _ = fs::remove_dir_all(e.join(o)); } for d in ["fenster.txt", "fenster-test.txt", "absturz.txt", "github_zugang.bin"] { let _ = fs::remove_file(e.join(d)); } let _ = fs::remove_dir(e); }
     unsafe { RegDeleteTreeW(HKCU, weit(SCHLUESSEL).as_ptr()); } Ok(())
 }
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect(); let hat = |k: &str| a.iter().any(|x| x.eq_ignore_ascii_case(k)); let leise = hat("/S"); let ich = std::env::current_exe().unwrap_or_default();
     let ab = |r: Result<(), String>, was: &str| if let Err(e) = r { if leise { let _ = writeln!(io::stderr(), "{e}"); } else { frage(was, &e, &[(2, "Schließen")], None, ""); } exit(1) };
     if hat("--entfernen") {
-        // Läuft aus einer Kopie im Temp-Ordner, damit der Programmordner ganz verschwinden kann
         if let Some(i) = a.iter().position(|x| x == "--aus") {
             let ziel = PathBuf::from(a.get(i + 1).cloned().unwrap_or_default()); thread::sleep(Duration::from_millis(500));
-            ab(entferne(&ziel), "Entfernen hat nicht geklappt"); if !leise { frage("Das Programm ist entfernt.", "Deine Projekte liegen weiterhin unter Dokumente\\3D Studio.", &[(2, "Schließen")], None, ""); } return;
+            if leise { return ab(entferne(&ziel), "Entfernen hat nicht geklappt") } if fenster::zeig(fenster::Plan { art: fenster::Art::Entfernen, ich, ziel: ziel.clone(), da: true, starten: false }).is_ok() { return }
+            ab(entferne(&ziel), "Entfernen hat nicht geklappt"); frage("Das Programm ist entfernt.", &format!("Deine Projekte liegen weiterhin unter {PROJEKTE}."), &[(2, "Schließen")], None, ""); return;
         }
-        if !leise && frage(&format!("{NAME} entfernen?"), "Deine Projekte und Modelle bleiben erhalten.", &[(100, "Entfernen"), (2, "Abbrechen")], None, "").0 != 100 { return }
-        let k = std::env::temp_dir().join("3d-studio-entfernen.exe"); ab(fs::copy(&ich, &k).map(|_| ()).map_err(|e| e.to_string()), "Entfernen hat nicht geklappt");
-        let mut c = Command::new(&k); c.args(["--entfernen", "--aus"]).arg(ich.parent().unwrap_or(Path::new("."))).current_dir(std::env::temp_dir()); if leise { c.arg("/S"); } ab(c.spawn().map(|_| ()).map_err(|e| e.to_string()), "Entfernen hat nicht geklappt"); return;
+        let ziel = ich.parent().unwrap_or(Path::new(".")).to_path_buf(); if !leise { if fenster::zeig(fenster::Plan { art: fenster::Art::Fragen, ich: ich.clone(), ziel: ziel.clone(), da: true, starten: false }).is_ok() || frage(&format!("{NAME} entfernen?"), "Deine Projekte und Modelle bleiben erhalten.", &[(100, "Entfernen"), (2, "Abbrechen")], None, "").0 != 100 { return } }
+        return ab(kopie_entfernen(&ich, leise), "Entfernen hat nicht geklappt");
     }
-    let ziel = a.iter().find_map(|x| x.strip_prefix("/D=")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Programs").join(NAME));
+    let ziel = a.iter().position(|x| x.starts_with("/D=")).map(|i| PathBuf::from(a[i..].join(" ")[3..].trim())).unwrap_or_else(|| PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Programs").join(NAME));
     if !ziel.is_absolute() { ab(Err("Der Zielordner fehlt.".into()), "Installation nicht möglich") }
-    let da = ziel.join("dateien.txt").is_file(); let mut tisch = false;
-    if !leise {
-        let (k, h) = frage(&format!("{NAME} {}", if da { "aktualisieren?" } else { "installieren?" }), &format!("{}Version {VERSION}, etwa 500 MB, ohne Adminrechte. Ordner:\n{}", if da { "Eine offene App wird dafür geschlossen, eine laufende Antwort von Claude abgebrochen. Projekte bleiben erhalten.\n\n" } else { "" }, ziel.display()), &[(100, if da { "Aktualisieren" } else { "Installieren" }), (2, "Abbrechen")], Some("Auch auf dem Desktop verknüpfen"), "Inoffizielles Projekt, nicht von Anthropic oder Bambu Lab.");
+    if !sperre() { return ab(Err("Es läuft schon eine Installation. Bitte warte, bis sie fertig ist.".into()), "Einen Moment noch") } let da = ziel.join("dateien.txt").is_file(); let mut tisch = false; let (update, starten) = (hat("/update"), hat("/start")); let los = || { frei(); let _ = Command::new(ziel.join(EXE)).current_dir(&ziel).spawn(); };
+    if !leise && fenster::zeig(fenster::Plan { art: if update { fenster::Art::Update } else { fenster::Art::Neu }, ich: ich.clone(), ziel: ziel.clone(), da, starten }).is_ok() { return }
+    if !leise && !update {
+        let (k, h) = frage(&format!("{NAME} {}", if da { "aktualisieren?" } else { "installieren?" }), &format!("{}Version {VERSION}, etwa 850 MB, ohne Adminrechte. Ordner:\n{}", if da { "Ein offenes Studio wird dafür geschlossen. Deine Projekte bleiben erhalten.\n\n" } else { "" }, ziel.display()), &[(100, if da { "Aktualisieren" } else { "Installieren" }), (2, "Abbrechen")], Some("Auch ein Symbol auf den Desktop legen"), "Kein Produkt von Anthropic oder Bambu Lab.");
         if k != 100 { return } tisch = h;
     }
-    ab(mit_balken(leise, if da { "Wird aktualisiert …" } else { "Wird installiert …" }, || installiere(&ich, &ziel, tisch)), "Die Installation hat nicht geklappt");
-    if !leise && frage("Fertig.", "Du findest die App im Startmenü. Für den Chat brauchst du Claude Code mit einem Claude-Konto, für Versionen Git und zum Drucken Bambu Studio.", &[(100, "Jetzt starten"), (2, "Schließen")], None, "").0 == 100 { let _ = Command::new(ziel.join(EXE)).current_dir(&ziel).spawn(); }
+    ab(mit_balken(leise, if da { "Dein Studio wird erneuert …" } else { "Dein Studio wird eingerichtet …" }, || installiere(&ich, &ziel, tisch)), "Das hat leider nicht geklappt");
+    if starten || (leise || update) && soll_starten() { los() } else if !leise && !update && frage("Fertig, viel Spaß beim Bauen!", "Du findest das Studio im Startmenü. Für den Chat brauchst du Claude Code mit einem Claude-Konto, für Versionen Git und zum Drucken Bambu Studio.", &[(100, "Studio starten"), (2, "Schließen")], None, "").0 == 100 { los() }
 }

@@ -1,15 +1,14 @@
-"""3D Studio Powered by Claude: lokaler Server (nur auf diesem PC erreichbar) mit Bibliothek, Projekten, Export und CAD-Kern im eigenen Prozess.
-Start: "3D Studio starten.cmd" oder  python server.py [--port 8387] [--fenster]
-Projekte: Dokumente/3D Studio/<Name>/  (projekt.json, .git = Versionen, bilder/, chat.json, export/, import/)
+"""3D Studio: Hintergrunddienst der App mit Bibliothek, Projekten, Export und CAD-Kern im eigenen Prozess.
+Die App startet ihn, einzeln: python dienst.py [--daten Ordner], Anfragen als JSON-Zeilen auf stdin.
+Projekte: <Projektordner>/<Name>/  (projekt.json, .git = Versionen, bilder/, chat.json, export/, import/)
 """
 import importlib.util, os, sys
 PAKETE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_pakete")      # Abhängigkeiten von build123d, falls sie dem Python des Nutzers fehlen
 if not all(map(importlib.util.find_spec, ("scipy", "pyparsing", "packaging", "matplotlib"))) and os.path.isdir(PAKETE): sys.path.append(PAKETE); os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [os.environ.get("PYTHONPATH"), PAKETE]))
 import argparse, base64, ctypes, datetime, hashlib, html, json, mimetypes, multiprocessing as mp, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, traceback, webbrowser, zipfile, hmac
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
-import orte, akte, claude_chat, druckdaten, netzdatei, versionen, bearbeite3mf
+from urllib.parse import urlparse
+import orte, akte, claude_chat, druckdaten, netzdatei, versionen, bearbeite3mf, update
 
 HIER = os.path.dirname(os.path.abspath(__file__)); HEIM = os.path.expanduser("~"); WERKZEUG = orte.WERKZEUG; os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [os.environ.get("PYTHONPATH"), WERKZEUG]))   # auch Skripte der Projekte finden modell.py und cad.py
 DATEN = os.path.abspath((sys.argv[sys.argv.index("--daten") + 1] if "--daten" in sys.argv else None) or os.path.join(HEIM, "Documents", "3D Studio"))
@@ -626,6 +625,111 @@ def a_ki_datei_pruefen(q):
     r = KERN("pruefen", {"doc": ki_datei(q), "material": material(q), **raum()}, 240)
     for k in r["koerper"]: k["lagen"] = k["lagen"][:2]
     return r
+# ---------- Vorschauen: Ansichten des fertigen Aufbaus, auch mit Dingen, die nicht gedruckt werden ----------
+BLICKE = ("schraeg", "vorne", "hinten", "links", "rechts", "oben", "unten")
+def vdatei(i): return os.path.join(projekt(i), "vorschauen.json")
+def vbasis(i): return quelle(i) if ist_code(i) else projekt(i)
+def vbild(i, v): return os.path.join(projekt(i), "bilder", "ansicht_" + re.sub(r"\W", "", v) + ".png")
+def fundstuecke(i):
+    """Einbau-Ansichten, die in Claude Code entstanden sind: jeweils die neueste tabs.json und der neueste Viewer. Sie werden nur gelesen."""
+    if not ist_code(i): return []
+    w = quelle(i); T, V = [], []
+    for o, dirs, files in os.walk(w):
+        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", "node_modules")]
+        if "tabs.json" in files: T.append(os.path.join(o, "tabs.json"))
+        if "index.html" in files and any(f.endswith(".b64.txt") for f in files): V.append(os.path.join(o, "index.html"))
+    out, da = [], set(); neu = lambda l: sorted(l, key=os.path.getmtime)[-1:]
+    def nimm(p, L, feld):
+        o = os.path.dirname(p); rel = os.path.relpath(p, w).replace("\\", "/")
+        for n, m in enumerate(L if isinstance(L, list) else []):
+            if not isinstance(m, dict) or not m.get("layers") or m.get("name") in da: continue
+            G = {}; leg = {str(a).lower(): b for a, b in m.get("legend") or []}
+            for l in m["layers"]:
+                f, dk = str(l.get("color") or "#8A949E").lower(), float(l.get("opacity") or 1); d = os.path.realpath(os.path.join(o, str(l.get(feld) or "")))
+                if not re.fullmatch(r"#[0-9a-f]{6}", f) or not os.path.normcase(d).startswith(os.path.normcase(os.path.realpath(w)) + os.sep) or not os.path.isfile(d): continue
+                pos = [float(x) for x in l.get("pos") or [0, 0, 0]]
+                G.setdefault((f, dk, tuple(pos)), []).append(d)
+            if not G: continue
+            da.add(m.get("name")); out.append({"id": "f" + hashlib.sha1(f"{rel}#{n}".encode()).hexdigest()[:10], "name": str(m.get("name") or "Ansicht"), "text": "", "blick": "schraeg", "zeit": os.path.getmtime(p), "fund": rel,
+                "teile": [{"name": leg.get(f) or (re.sub(r"^(einbau|e)_", "", os.path.basename(d[0]).split(".")[0]).replace("_", " ").capitalize() if feld == "stl" and len(d) == 1 else "Teile"), "farbe": f, "deckkraft": dk, "fremd": False, "pos": list(pos), "dateien": d} for (f, dk, pos), d in G.items()]})
+            ohne = [x for x in out[-1]["teile"] if x["name"] == "Teile"]
+            for k, x in enumerate(ohne if len(ohne) > 1 else []): x["name"] = f"Teile {k + 1}"
+    for p in neu(T): nimm(p, lies(p), "stl")
+    for p in neu(V):
+        try: t = open(p, encoding="utf-8").read(); nimm(p, json.JSONDecoder().raw_decode(t, re.search(r"MODELS\s*=\s*", t).end())[0], "file")
+        except (OSError, ValueError, AttributeError): pass
+    return out
+def vorschauen(i): return [v for v in lies(vdatei(i), []) if isinstance(v, dict) and v.get("id")]
+def vfinde(i, x, muss=True):
+    L = vorschauen(i) + fundstuecke(i); w = str(x or "").strip().lower(); v = next((v for v in L if v["id"] == x), None) or next((v for v in L if v["name"].lower() == w), None)
+    if not v and muss: raise Fehler("Diese Vorschau gibt es nicht. Vorhanden: " + (", ".join(v["name"] for v in L) or "keine"))
+    return v
+def vkurz(i, v): b = vbild(i, v["id"]); return {k: v.get(k) for k in ("id", "name", "text", "blick", "zeit", "fund")} | {"bild": b if os.path.exists(b) else "", "teile": [t["name"] for t in v["teile"]], "fremd": sum(bool(t["fremd"]) for t in v["teile"])}
+def a_vorschauen(q): return {"vorschauen": [vkurz(q["id"], v) for v in vorschauen(q["id"]) + fundstuecke(q["id"])]}
+def vrechne(i, v, **mehr):
+    w = vbasis(i); return KERN("vorschau", {"doc": None if ist_code(i) else doc_lies(i), "ordner": projekt(i), "teile": [{**t, "dateien": [d if os.path.isabs(d) else os.path.join(w, d) for d in t.get("dateien") or []]} for t in v["teile"]], **mehr}, 180)
+def a_vorschau_netz(q): v = vfinde(q["id"], q["vorschau"]); return {"vorschau": vkurz(q["id"], v), **vrechne(q["id"], v)}
+def a_vorschau_bild(q):
+    v = vfinde(q["id"], q["vorschau"]); f = vbild(q["id"], v["id"]); schreib(f, base64.b64decode(q["png"].split(",")[-1])); return {"bild": f}
+def vmelde(i, v=""): melde_alle({"art": "vorschau", "id": i, "vorschau": v})
+def a_vorschau_name(q):
+    with psperre:
+        L = vorschauen(q["id"]); v = next((v for v in L if v["id"] == q["vorschau"]), None); n = str(q["name"]).strip()[:80]
+        if not v: raise Fehler("Diese Ansicht stammt aus den Projektdateien und lässt sich hier nicht umbenennen")
+        if not n: raise Fehler("Der Name fehlt")
+        if any(x is not v and x["name"].lower() == n.lower() for x in L): raise Fehler(f"Eine Vorschau „{n}“ gibt es schon")
+        v["name"] = n; schreib(vdatei(q["id"]), L); sichern(q["id"], f"Vorschau umbenannt in „{n}“"); return {}
+def a_vorschau_weg(q):
+    i = q["id"]
+    with psperre:
+        v = vfinde(i, q["vorschau"])
+        if v.get("fund"): raise Fehler(f"Diese Ansicht stammt aus {v['fund']} und wird hier nur angezeigt")
+        sichern(i); schreib(vdatei(i), [x for x in vorschauen(i) if x["id"] != v["id"]]); sichern(i, f"Vorschau „{v['name']}“ gelöscht", q.get("wer", "Du"))
+    if os.path.exists(vbild(i, v["id"])): os.remove(vbild(i, v["id"]))
+    return {}
+def a_ki_vorschau_weg(q): a_vorschau_weg({**q, "wer": "Claude"}); vmelde(q["id"]); return {}
+def vteil(i, t):
+    n = str(t.get("name") or "").strip()[:80]; code = ist_code(i); D = t.get("datei") or []; D = [D] if isinstance(D, str) else [str(x) for x in D]; w = os.path.realpath(vbasis(i)); f = str(t.get("farbe") or "#8A949E")
+    if not n: raise Fehler("Jedes Teil braucht einen Namen")
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", f): raise Fehler(f"{n}: Farbe als #RRGGBB angeben")
+    if sum(bool(x) for x in (t.get("koerper"), D, t.get("schritte"))) != 1: raise Fehler(f"{n}: genau eines von koerper, datei oder schritte angeben")
+    r = {"name": n, "farbe": f, "deckkraft": min(1.0, max(0.05, float(t.get("deckkraft", 1)))), "fremd": bool(t.get("fremd"))}
+    for k in ("pos", "drehung"):
+        if t.get(k):
+            if len(t[k]) != 3: raise Fehler(f"{n}: {k} braucht drei Werte")
+            r[k] = [als_text(x) for x in t[k]]
+    if t.get("koerper"):
+        if code: raise Fehler(f"{n}: koerper gibt es nur in Studio-Projekten, hier bitte datei angeben")
+        r["koerper"] = [str(x) for x in t["koerper"]]
+    if D:
+        r["dateien"] = []; r["nur"] = [str(x) for x in t.get("teile") or []]
+        for p in D[:60]:
+            p = modelldatei(p if os.path.isabs(p) else os.path.join(w, p)); innen = os.path.normcase(p).startswith(os.path.normcase(w) + os.sep); r["dateien"].append(os.path.relpath(p, w).replace("\\", "/") if innen else p)
+    if t.get("schritte"):
+        if any(x.get("typ") in ("code", "import") for x in t["schritte"]): raise Fehler(f"{n}: code und import gehen in Vorschauen nicht. Für Dateien datei benutzen")
+        d = wende_an({"name": "", "params": [], "schritte": []}, {"schritte": [{**x, "tu": "hinzufuegen"} for x in t["schritte"]]}); r["schritte"] = d["schritte"]
+    return r
+def a_ki_vorschauen(q): return {"vorschauen": [{k: x for k, x in v.items() if k != "zeit" and not (k == "teile" and v.get("fund"))} | ({"teile": [t["name"] for t in v["teile"]]} if v.get("fund") else {}) for v in vorschauen(q["id"]) + fundstuecke(q["id"])]}
+def a_ki_vorschau(q):
+    """Vorschau anlegen, ändern oder nur zeigen. Erst rechnen, dann speichern: Eine kaputte Vorschau kommt nie in die Liste."""
+    i = q["id"]; name = str(q.get("name") or "").strip()[:80]; alt = vfinde(i, q.get("vorschau") or name, bool(q.get("vorschau")) or not q.get("teile"))
+    if alt and alt.get("fund") and (q.get("teile") or q.get("vorschau") and name not in ("", alt["name"])): alt = None
+    if q.get("blick") and q["blick"] not in BLICKE: raise Fehler("Blick: " + ", ".join(BLICKE))
+    v = {**(alt or {"id": "v" + os.urandom(5).hex(), "text": "", "blick": "schraeg", "teile": []}), **({"name": name} if name else {}), **({"text": str(q["text"])[:600]} if "text" in q else {}), **({"blick": q["blick"]} if q.get("blick") else {})}
+    if not v.get("name"): raise Fehler("Der Name fehlt")
+    if q.get("teile"):
+        if len(q["teile"]) > 60: raise Fehler("Höchstens 60 Teile je Vorschau")
+        v["teile"] = [vteil(i, t) for t in q["teile"]]
+    r = vrechne(i, v, bild=True, ohne_netz=True)
+    if not v.get("fund") and v != alt:
+        with psperre:
+            v["zeit"] = time.time(); L = vorschauen(i); n = next((n for n, x in enumerate(L) if x["id"] == v["id"]), None)
+            if any(x["id"] != v["id"] and x["name"].lower() == v["name"].lower() for x in L): raise Fehler(f"Eine Vorschau „{v['name']}“ gibt es schon. Zum Ändern vorschau angeben")
+            if n is None: L.append(v)
+            else: L[n] = v
+            sichern(i); schreib(vdatei(i), L); sichern(i, f"Vorschau „{v['name']}“", "Claude")
+    vmelde(i, v["id"]); return {"vorschau": v["id"], "teile": [{"name": k["name"], "rahmen": [round(x, 1) for x in k["rahmen"]]} for k in r["koerper"]], "hinweise": r["hinweise"], "png": r["png"]}
+
 def a_ki_slicen(q): return a_slicen({"pfad": in_quelle(q["id"], q["datei"]), "platten": q.get("platten", 1), "nur": q.get("nur")})
 def a_ki_zeigen(q): p = modelldatei(in_quelle(q["id"], q["datei"])); melde_alle({"art": "zeigen", "id": q["id"], "pfad": p}); return {}
 
@@ -851,7 +955,7 @@ def a_chat_senden(q):
     if art == "ablage": akte.merke(DATEN)
     else:
         with psperre: sichern(q["id"])
-    claude_chat.senden(q["id"], d, a.port, art, t[:20000] or "Sieh dir das Bild an.", str(q.get("kontext") or "")[:4000], b, str(q.get("modell") or ""), str(q.get("aufwand") or ""), q.get("antwort"), chat_melden, chat_fertig); return {}
+    claude_chat.senden(q["id"], d, DATEN, art, t[:20000] or "Sieh dir das Bild an.", str(q.get("kontext") or "")[:4000], b, str(q.get("modell") or ""), str(q.get("aufwand") or ""), q.get("antwort"), chat_melden, chat_fertig); return {}
 def a_chat_stopp(q):
     claude_chat.stoppen(q["id"]); x = SKRIPT.get(q["id"]); x and claude_chat._ende(x)
     for f in list(FREI.values()):
@@ -998,106 +1102,98 @@ def a_platte(q): return {"platte": druckdaten.platte(float(q["b"]), float(q["t"]
 def drucker_satz(i=None): m, b = mein_drucker(i), druckdaten.bett(einst()["drucker"]); return f"Bambu Lab {m['name']}, Druckraum {b[0]:.0f} × {b[1]:.0f} × {b[2]:.0f} mm, {str(m['duese']).replace('.', ',')}-mm-Düse" + (" (High Flow)" if m["fluss"] == "high" else "")
 def a_einstellungen(q):
     with sperre:
-        e = {**einst(), **{k: v for k, v in q.items() if k in ("ordner", "favoriten")}}
+        e = {**einst(), **{k: v for k, v in q.items() if k in ("ordner", "favoriten", "chatwahl")}}
         if "drucker" in q:
             if q["drucker"] not in [x["profil"] for d in druckdaten.drucker() for x in d["duesen"]]: raise Fehler("Diesen Drucker kennt Bambu Studio auf diesem PC nicht")
             e["drucker"] = q["drucker"]
         if "fluss" in q: e["fluss"] = "high" if q["fluss"] == "high" else "standard"
         if e["fluss"] not in druckdaten.arten(e["drucker"]): e["fluss"] = "standard"
         if "freigabe" in q: e["freigabe"] = "alle" if q["freigabe"] == "alle" else "fragen"
+        if q.get("update") in ("auto", "melden", "aus"): e["update"] = q["update"]
         if "rollen" in q: e["rollen"] = filamentliste(q["rollen"], e["drucker"])[:60] or e["rollen"][:1]
         for o in e["ordner"]:
             if not os.path.isdir(o): raise Fehler(f"Den Ordner „{o}“ gibt es nicht")
         schreib(EINST, e); return e
 
+UPDATE = "melden"
+def a_update(q):
+    """Stand der Updates. tu: pruefen (lädt nur bei „automatisch“), laden, sonst nur nachsehen. Aus dem Quelltext gestartet gibt es keine."""
+    update.ORT[0] = os.path.realpath(q["ort"]); wahl = einst().get("update", UPDATE); r = {"wahl": wahl, "version": q["version"], "eigen": hasattr(update, "schluessel_setzen"), "schluessel": bool(update.schluessel())}
+    if not (update.TEST or os.path.exists(os.path.join(HIER, "dateien.txt"))): return {**r, "update": {"stand": "fest"}}
+    if q.get("tu") in ("pruefen", "laden"): threading.Thread(target=update.pruefe, args=(q["version"], q["tu"] == "laden" or wahl == "auto"), daemon=True).start()
+    return {**r, "update": dict(update.STAND)}
+def a_update_bereit(q): return {"datei": update.bereit()}
+
 AKTION = {k[2:]: v for k, v in list(globals().items()) if k.startswith("a_")}
 
-# ---------- HTTP ----------
-offen, zuletzt = {}, [time.time()]
-def melde_alle(e):
-    for w in list(offen.values()): w.put(e)
-class H(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    def log_message(s, *a): pass
-    def eigen(s): return s.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost") and s.headers.get("Origin", f"http://{s.headers.get('Host')}") == f"http://{s.headers.get('Host')}"
-    def sende(s, code, d, typ="application/json", extra=()):
-        d = d if isinstance(d, bytes) else json.dumps(d, ensure_ascii=False).encode()
-        s.send_response(code); s.send_header("Content-Type", typ + ("; charset=utf-8" if typ.startswith(("text", "application/j")) else "")); s.send_header("Content-Length", str(len(d))); s.send_header("X-Content-Type-Options", "nosniff")
-        for k, v in extra or (("Cache-Control", "no-cache"),): s.send_header(k, v)
-        s.end_headers(); s.wfile.write(d)
-    def do_POST(s):
-        d = s.rfile.read(int(s.headers.get("Content-Length") or 0))
-        if not s.eigen() or s.headers.get("X-Studio") != "1": return s.sende(403, {"fehler": "Nicht erlaubt"})
-        f = AKTION.get(s.path[5:]) if s.path.startswith("/api/") else None
-        if not f: return s.sende(404, {"fehler": "Unbekannt"})
-        try: s.sende(200, f(json.loads(d or b"{}")))
-        except (Fehler, versionen.GitFehler, ValueError) as e: s.sende(400, {"fehler": str(e)})
-        except (ConnectionError, TimeoutError): pass
-        except Exception as e: traceback.print_exc(); s.sende(500, {"fehler": f"Unerwarteter Fehler: {type(e).__name__}: {e}"})
-    def do_GET(s):
-        u = urlparse(s.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
-        if not s.eigen(): return s.sende(403, {"fehler": "Nicht erlaubt"})
+# ---------- Leitungen ----------
+# Die App startet diesen Dienst und spricht mit ihm über stdin/stdout, je Zeile ein JSON: {"nr", "was", "q"} -> {"nr", "gut"} oder {"nr", "fehler"}; ohne nr ist es eine Meldung.
+# Claudes Werkzeuge (mcp_studio.py) kommen über eine Windows-Pipe mit Schlüssel dazu. Es gibt keinen Webserver und keinen offenen Port.
+def a_vorschau(q):
+    """Pfad des Vorschaubilds von Projekt, Version oder Datei, leer wenn es keins gibt."""
+    if "id" in q: f = os.path.join(projekt(q["id"]), *(("bilder", re.sub(r"\W", "", q["stand"]) + ".png") if q.get("stand") else ("vorschau.png",))); return {"bild": f if os.path.exists(f) else ""}
+    p = modelldatei(q["pfad"]); f = vkey(p)
+    if os.path.exists(f): return {"bild": f}
+    if p.lower().endswith(".3mf") and not os.path.normcase(os.path.realpath(p)).startswith(os.path.normcase(os.path.realpath(DATEN))):   # eigene Projekte: echtes Bild statt des Platzhalters in der Datei
+        f = f[:-4] + "_datei.png"
+        if os.path.exists(f): return {"bild": f}
+        try: d = netzdatei.bild_3mf(p)
+        except Exception: d = None
+        if d: schreib(f, d); return {"bild": f}
+    return {"bild": ""}
+def a_chatbild(q):
+    f = os.path.join(chatort(q["id"]), "bilder", str(q["n"]))
+    if not re.fullmatch(r"chat_\w+\.(png|jpg|webp)", str(q["n"])) or not os.path.isfile(f): raise Fehler("Das Bild gibt es nicht mehr")
+    return {"bild": f}
+def a_bilddatei(q):
+    p = erlaubt(q["pfad"])
+    if not p.lower().endswith((".jpg", ".jpeg", ".png", ".webp")) or not os.path.isfile(p): raise Fehler("Das Bild gibt es nicht mehr")
+    return {"bild": p}
+AKTION.update(vorschau=a_vorschau, chatbild=a_chatbild, bilddatei=a_bilddatei)
+
+def melde_alle(e): sende(e)
+def fuehre(was, q):
+    f = AKTION.get(was)
+    try:
+        if not f: raise Fehler("Unbekannt: " + str(was))
+        return {"gut": f(q if isinstance(q, dict) else {})}
+    except (Fehler, versionen.GitFehler, ValueError) as e: return {"fehler": str(e)}
+    except Exception as e: traceback.print_exc(); return {"fehler": f"Unerwarteter Fehler: {type(e).__name__}: {e}"}
+
+raus = threading.Lock()
+def sende(d):
+    z = json.dumps(d, ensure_ascii=False).encode() + b"\n"
+    with raus: AUS.write(z); AUS.flush()
+def horche(l):
+    from multiprocessing import AuthenticationError
+    def bediene(c):
         try:
-            if u.path == "/api/leben":                                      # offene Seite = Lebenszeichen
-                s.send_response(200); s.send_header("Content-Type", "text/event-stream"); s.end_headers(); w = offen[s] = queue.Queue()
-                try:
-                    while True:
-                        try: z = "data: " + json.dumps(w.get(timeout=5), ensure_ascii=False)
-                        except queue.Empty: z = ": da"
-                        s.wfile.write((z + "\n\n").encode()); s.wfile.flush()
-                except OSError: pass
-                finally: offen.pop(s, None); zuletzt[0] = time.time(); s.close_connection = True
-                return
-            if u.path == "/api/chatbild":
-                f = os.path.join(chatort(q["id"]), "bilder", q["n"])
-                if not re.fullmatch(r"chat_\w+\.(png|jpg|webp)", q["n"]) or not os.path.isfile(f): return s.sende(404, {"fehler": "Kein Bild"})
-                return s.sende(200, open(f, "rb").read(), mimetypes.guess_type(f)[0] or "image/webp", (("Cache-Control", "max-age=604800"),))
-            if u.path == "/api/bilddatei":
-                p = erlaubt(q["pfad"])
-                if not p.lower().endswith((".jpg", ".jpeg", ".png", ".webp")) or not os.path.isfile(p): return s.sende(404, {"fehler": "Kein Bild"})
-                return s.sende(200, open(p, "rb").read(), mimetypes.guess_type(p)[0] or "image/jpeg")
-            if u.path == "/api/vorschau":
-                d = None
-                if "id" in q:
-                    f = os.path.join(projekt(q["id"]), *(("bilder", re.sub(r"\W", "", q["stand"]) + ".png") if "stand" in q else ("vorschau.png",))); d = open(f, "rb").read() if os.path.exists(f) else None
-                else:
-                    p = modelldatei(q["pfad"]); f = vkey(p)
-                    if os.path.exists(f): d = open(f, "rb").read()
-                    elif p.lower().endswith(".3mf") and not os.path.normcase(os.path.realpath(p)).startswith(os.path.normcase(os.path.realpath(DATEN))):   # eigene Projekte: echtes Bild statt des Platzhalters in der Datei
-                        try: d = netzdatei.bild_3mf(p)
-                        except Exception: d = None
-                return s.sende(200, d, "image/png", (("Cache-Control", "max-age=60"),)) if d else s.sende(404, {"fehler": "Kein Bild"})
-            f = os.path.normpath(os.path.join(HIER, "web", unquote(u.path).lstrip("/") or "index.html"))
-            if not f.startswith(os.path.join(HIER, "web") + os.sep) or not os.path.isfile(f): return s.sende(404, {"fehler": "Nicht gefunden"})
-            s.sende(200, open(f, "rb").read(), "text/javascript" if f.endswith(".js") else mimetypes.guess_type(f)[0] or "application/octet-stream")
-        except Fehler as e: s.sende(400, {"fehler": str(e)})
-        except OSError: pass
-
-def fenster(url):
-    for b in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", "")):
-        e = os.path.join(b, "Microsoft", "Edge", "Application", "msedge.exe")
-        if os.path.exists(e): return subprocess.Popen([e, f"--app={url}", "--window-size=1500,950"])
-    webbrowser.open(url)
-
-class Server(ThreadingHTTPServer): daemon_threads = True; allow_reuse_address = os.name != "nt"
+            while True: was, q = json.loads(c.recv_bytes()); c.send_bytes(json.dumps(fuehre(was, q), ensure_ascii=False).encode())
+        except (EOFError, OSError, ValueError): c.close()
+    while True:
+        try: c = l.accept()
+        except (AuthenticationError, EOFError, OSError): time.sleep(.05); continue
+        threading.Thread(target=bediene, args=(c,), daemon=True).start()
 
 if __name__ == "__main__":
-    a = argparse.ArgumentParser(); a.add_argument("--port", type=int, default=8387); a.add_argument("--fenster", action="store_true"); a.add_argument("--begleiter", action="store_true", help="ohne Fenster, endet mit der App"); a.add_argument("--daten", help="anderer Projektordner"); a = a.parse_args(); url = f"http://127.0.0.1:{a.port}/"
+    from multiprocessing.connection import Listener
+    a = argparse.ArgumentParser(); a.add_argument("--daten", help="anderer Projektordner"); a = a.parse_args()
     PY = os.path.join(os.path.dirname(sys.executable), "python.exe") if sys.executable.lower().endswith("pythonw.exe") else sys.executable
     os.makedirs(CACHE, exist_ok=True)
-    if sys.stderr is None: sys.stdout = sys.stderr = open(os.path.join(CACHE, "protokoll.txt"), "w", encoding="utf-8", buffering=1)
-    try: srv = Server(("127.0.0.1", a.port), H)
-    except OSError:                                                         # läuft schon: nur Fenster öffnen
-        if a.fenster: fenster(url)
-        sys.exit(0 if a.fenster or a.begleiter else f"Port {a.port} ist belegt")
-    claude_chat.DRUCKER[0] = drucker_satz; druckdaten.MERK[0] = CACHE; LAGER = druckdaten.Lager(os.path.join(CACHE, "druck"), druck_gemeldet); threading.Thread(target=druckdaten.katalog, args=(einst()["drucker"],), daemon=True).start(); KERN = Kern(); threading.Thread(target=dauersichern, daemon=True).start(); print("3D-Studio läuft:", url, flush=True)
-    if a.fenster or a.begleiter:
-        if a.fenster: fenster(url)
-        zuletzt[0] = time.time() + 30
-        def waechter():                                                     # beendet sich, wenn das Fenster 60 s zu ist
-            while True:
-                time.sleep(5)
-                if not offen and not claude_chat.LAUF and time.time() - zuletzt[0] > 60: alles_sichern(); KERN.p and KERN.p.kill(); os._exit(0)
-        threading.Thread(target=waechter, daemon=True).start()
-    try: srv.serve_forever()
-    except KeyboardInterrupt: alles_sichern()
+    # Eigene Kopien der Leitungen: was sonst auf stdout schreibt (CAD-Kern, Bambu Studio), landet im Protokoll statt zwischen den Antworten
+    AUS = os.fdopen(os.dup(1), "wb"); EIN = os.fdopen(os.dup(0), "rb"); prot = os.open(os.path.join(CACHE, "protokoll.txt"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC); nul = os.open(os.devnull, os.O_RDONLY); os.dup2(nul, 0); os.dup2(prot, 1); os.dup2(prot, 2)
+    sys.stdout = sys.stderr = open(1, "w", encoding="utf-8", buffering=1, closefd=False)
+    import secrets
+    pipe, key = rf"\\.\pipe\3d-studio-{secrets.token_hex(8)}", secrets.token_hex(24)
+    l = Listener(pipe, authkey=key.encode()); schreib(LEITUNG := os.path.join(CACHE, "leitung.json"), {"pipe": pipe, "schluessel": key}); threading.Thread(target=horche, args=(l,), daemon=True).start()
+    claude_chat.DRUCKER[0] = drucker_satz; druckdaten.MERK[0] = CACHE; LAGER = druckdaten.Lager(os.path.join(CACHE, "druck"), druck_gemeldet); threading.Thread(target=druckdaten.katalog, args=(einst()["drucker"],), daemon=True).start(); KERN = Kern(); threading.Thread(target=dauersichern, daemon=True).start()
+    update.MELDE[0] = lambda: sende({"art": "update", "update": dict(update.STAND)})
+    sende({"art": "bereit"}); topf = ThreadPoolExecutor(16)
+    def tu(z):
+        try: d = json.loads(z)
+        except ValueError: return
+        sende({"nr": d.get("nr"), **fuehre(d.get("was"), d.get("q") or {})})
+    for z in EIN: topf.submit(tu, z)
+    alles_sichern()                                                         # die App ist zu
+    if (lies(LEITUNG) or {}).get("pipe") == pipe: os.remove(LEITUNG)
+    KERN.p and KERN.p.kill(); os._exit(0)

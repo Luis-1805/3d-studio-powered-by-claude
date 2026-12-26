@@ -1,0 +1,9 @@
+# Unveränderte Windows-Schnittstelle (bindings.rs) aus cef-dll-sys von https://github.com/tauri-apps/cef-rs (Apache-2.0 oder MIT), ohne das Bauskript, das CEF herunterlädt.
+[package]
+name = "cef-dll-sys"
+version = "150.2.1"
+edition = "2021"
+license = "Apache-2.0 OR MIT"
+[features]
+dox = []
+sandbox = []
