@@ -24,10 +24,10 @@ def profile(drucker):
     return {k: v["voll"] for k, v in katalog(drucker).items()}
 @functools.lru_cache(16)
 def katalog(drucker):
-    """{Kurzname: {voll, typ}}. Das erste Einlesen dauert einige Sekunden, danach liegt das Ergebnis im Zwischenspeicher."""
+    """{Kurzname: {voll, typ, id, marke}}. Das erste Einlesen dauert einige Sekunden, danach liegt das Ergebnis im Zwischenspeicher."""
     o = os.path.join(BBL, "filament")
     if not os.path.isdir(o): return {}
-    m = os.path.join(MERK[0], "filamente " + re.sub(r"\W+", "_", drucker) + ".json") if MERK[0] else ""; st = os.stat(o).st_mtime
+    m = os.path.join(MERK[0], "filamente2 " + re.sub(r"\W+", "_", drucker) + ".json") if MERK[0] else ""; st = os.stat(o).st_mtime
     try:
         with open(m, encoding="utf-8") as f: j = json.load(f)
         if j["stand"] == st: return j["profile"]
@@ -37,7 +37,7 @@ def katalog(drucker):
         n = os.path.basename(f)[:-5]
         if n.startswith("filaments_color"): continue
         d = _roh("filament", n)
-        if isinstance(d, dict) and d.get("instantiation") == "true" and drucker in d.get("compatible_printers", []): r[d["name"].split(" @")[0]] = {"voll": d["name"], "typ": (loese(n).get("filament_type") or [""])[0]}
+        if isinstance(d, dict) and d.get("instantiation") == "true" and drucker in d.get("compatible_printers", []): x = loese(n); r[d["name"].split(" @")[0]] = {"voll": d["name"], "typ": (x.get("filament_type") or [""])[0], "id": x.get("filament_id") or "", "marke": (x.get("filament_vendor") or [""])[0]}
     if m and r:
         os.makedirs(MERK[0], exist_ok=True)
         with open(m, "w", encoding="utf-8") as f: json.dump({"stand": st, "profile": r}, f)
@@ -120,6 +120,23 @@ def farbnamen():
             if len(x["fila_color"]) == 1: r.setdefault("Bambu " + x["fila_type"], []).append({"name": x["fila_color_name"].get("de") or x["fila_color_name"].get("en", ""), "farbe": x["fila_color"][0][:7]})
     except (OSError, KeyError, ValueError): pass
     return r
+def zuordnen(drucker, name, marke="", art="", fid=""):
+    """Profil zu einer Spule aus Bambu Studio: erst über die Kennung, dann über den Namen, zuletzt das allgemeine Profil der Sorte."""
+    K = katalog(drucker); klein = {k.lower(): k for k in K}; name = str(name or "").split(" @")[0].strip(); eigen = marke in ("", "Bambu Lab")
+    treffer = [k for k, v in K.items() if fid and v["id"] == fid]
+    if treffer: return next((k for k in treffer if k.lower() == f"bambu {name}".lower()), treffer[0])
+    return next((klein[n.lower()] for n in ([f"Bambu {name}"] if eigen else []) + [name, f"{marke} {name}", f"Generic {art}"] if n.lower() in klein), "")
+def zuletzt():
+    """Filamente, die in Bambu Studio auf diesem PC zuletzt eingestellt waren: [(Name, Farbe)]. Liest nur diese beiden Angaben."""
+    p = os.environ.get("STUDIO_BAMBU_KONF") or os.path.join(os.environ.get("APPDATA", ""), "BambuStudio", "BambuStudio.conf")
+    try:
+        with open(p, encoding="utf-8") as f: d = json.JSONDecoder().raw_decode(f.read())[0]["presets"]
+        N, F = d.get("filaments") or [], str(d.get("filament_colors") or "").split(","); r = []
+        for n, f in zip(N, F):
+            x = (str(n).split(" @")[0].strip(), f.strip()[:7].upper())
+            if re.fullmatch(r"#[0-9A-F]{6}", x[1]) and x[0] and x not in r: r.append(x)
+        return r
+    except (OSError, ValueError, KeyError, TypeError, AttributeError): return []
 def typ(kurz, drucker): return katalog(drucker).get(kurz, {}).get("typ", "")
 
 def stelle_ein(cfg, soll):

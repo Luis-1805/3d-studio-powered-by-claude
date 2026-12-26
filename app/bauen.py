@@ -56,7 +56,7 @@ def git():
             if not os.path.isfile(w) or open(w, "rb").read() != d: open(w, "wb").write(d)
 def markt():
     """MakerWorld-Ansicht: markt/markt.exe ist bootstrap.exe aus CEF, sie lädt unsere markt.dll und schaltet die Sandbox ein."""
-    c = cef(); cargo(os.path.join(A, "markt"), "markt", **D, CEF_ORDNER=c); o = os.path.join(Z, "markt"); os.makedirs(os.path.join(o, "locales"), exist_ok=True); e = os.path.join(BAU, "markt", "markt.exe"); shutil.copy(os.path.join(c, "Release", "bootstrap.exe"), e); ressourcen(e, False)
+    c = cef(); cargo(os.path.join(A, "markt"), "markt", **D, CEF_ORDNER=c); o = os.path.join(Z, "markt"); os.makedirs(os.path.join(o, "locales"), exist_ok=True); e = os.path.join(BAU, "markt", NAME, "markt.exe"); os.makedirs(os.path.dirname(e), exist_ok=True); shutil.copy(os.path.join(c, "Release", "bootstrap.exe"), e); ressourcen(e, False)
     q = [e, os.path.join(BAU, "markt", "release", "markt.dll"), *(os.path.join(c, "Release", n) for n in ("chrome_elf.dll", "d3dcompiler_47.dll", "libEGL.dll", "libGLESv2.dll", "libcef.dll", "v8_context_snapshot.bin", "vk_swiftshader.dll", "vk_swiftshader_icd.json", "vulkan-1.dll")), *glob.glob(os.path.join(c, "Resources", "*.pak")), os.path.join(c, "Resources", "icudtl.dat"), os.path.join(c, "LICENSE.txt"), os.path.join(c, "CREDITS.html")]
     for p in q: shutil.copy(p, o)
     for s in ("de", "en-US"): shutil.copy(os.path.join(c, "Resources", "locales", s + ".pak"), os.path.join(o, "locales"))

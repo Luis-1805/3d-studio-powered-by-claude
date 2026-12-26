@@ -4,7 +4,7 @@ Nutzt die CAD-Werkzeuge (orte.py) (modell.py, pruef.py). Läuft als eigener Proz
 Projekt: {"name", "params": [{"name", "wert"}], "schritte": [{"id", "typ", "name", "aktiv", "p": {...}}]}
 Zahlen in "p" sind Text und dürfen Formeln mit Parametern sein ("B/2 - W").
 """
-import ast, base64, hashlib, json, math, operator, os, re, sys, traceback
+import ast, base64, copy, hashlib, json, math, operator, os, re, sys, traceback
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import orte; sys.path.insert(0, orte.WERKZEUG)
 import modell as md
@@ -642,13 +642,31 @@ def a_export(q):
         json.dump({"titel": q["doc"]["name"], "filamente": [{"farbe": f, "profil": p, "typ": y} for f, p, y in farben], "platten": platten}, open(os.path.join(z, "spec.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return {"dateien": dateien, "hinweise": hinweise, "platten": len(platten) if q.get("mf3") else 0}
 
+def a_wandeln(q):
+    """Körper eines Projekts (doc) in ihrer jetzigen Lage in eine Datei schreiben: stl, obj, 3mf, glb oder step."""
+    K, _, _, _, fehler = baue(q["doc"], q.get("ordner", "")); W = q.get("koerper") or [{"id": i} for i in K]; hinweise = []
+    if fehler: raise ValueError("Das Projekt hat noch Schritte mit Fehlern. Bitte zuerst beheben")
+    W = [w for w in W if w["id"] in K]
+    if not W: raise ValueError("Es gibt noch keinen Körper")
+    if q["art"] == "step":
+        gut = [w for w in W if not netzk(K[w["id"]]["form"])]
+        if not gut: raise ValueError("Diese Körper sind Netze. Für STEP braucht es genaue Flächen, nimm stattdessen STL oder 3MF")
+        if len(gut) < len(W): hinweise.append(", ".join(K[w["id"]]["name"] for w in W if w not in gut) + " fehlt, weil Netze nicht als STEP gehen")
+        T = []
+        for w in gut:
+            f = K[w["id"]]["form"]; f = Compound(children=list(f)) if isinstance(f, (list, ShapeList)) else copy.copy(f); f.label = K[w["id"]]["name"]; c = w.get("farbe") or "#8A949E"; f.color = Color(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))); T.append(f)
+        export_step(T[0] if len(T) == 1 else Compound(label=q["doc"].get("name") or "Modell", children=T), q["ziel"]); return {"hinweise": hinweise}
+    T = []
+    for w in W: m = mf(K[w["id"]]["form"]).to_mesh(); T.append({"name": K[w["id"]]["name"], "farbe": w.get("farbe"), "v": np.asarray(m.vert_properties)[:, :3], "f": np.asarray(m.tri_verts)})
+    netzdatei.schreibe(q["ziel"], q["art"], T); return {"hinweise": hinweise}
+
 def prozess(rohr):
     """Endlosschleife des Kernprozesses. Antwortet mit (ok, Ergebnis)."""
     rohr.send((True, "bereit"))
     while True:
         try: art, q = rohr.recv()
         except EOFError: return
-        try: rohr.send((True, {"bauen": a_bauen, "pruefen": a_pruefen, "export": a_export, "ansicht": a_ansicht, "geometrie": a_geometrie, "vorschau": a_vorschau}[art](q)))
+        try: rohr.send((True, {"bauen": a_bauen, "pruefen": a_pruefen, "export": a_export, "wandeln": a_wandeln, "ansicht": a_ansicht, "geometrie": a_geometrie, "vorschau": a_vorschau}[art](q)))
         except Exception as e:
             if not isinstance(e, ValueError): traceback.print_exc()
             rohr.send((False, deutsch(e)))

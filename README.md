@@ -30,7 +30,8 @@ Entfernen geht über Windows-Einstellungen → Apps. Deine Projekte bleiben dabe
 - Bilder, PDFs, Textdateien und Modelle mit Strg+V in den Chat einfügen
 - Vorschauen von Claude ansehen: das Teil zusammengebaut und eingebaut, auf Wunsch mit Gerät, Wand oder Kabeln, die nicht mitgedruckt werden
 - Messen, schneiden, Überhänge zeigen, Druckbarkeit prüfen
-- 3MF für Bambu Studio, STL und STEP ausgeben
+- 3MF für Bambu Studio ausgeben, dazu STL, STEP, OBJ, GLB und Bilder
+- Modelle auch ganz ohne Druck bauen und später mit einem Klick eine Druckversion anlegen
 - Jede Fassung automatisch sichern und wiederherstellen
 - Modelle von MakerWorld: Die Webseite läuft direkt in der App (mit eingebautem Chromium) oder in deinem Browser. Was du dort herunterlädst, wird automatisch ein Projekt
 - Vorhandene STL-, 3MF- und STEP-Dateien ordnen und ansehen

@@ -1,7 +1,7 @@
 """Claude im Studio: startet das Claude-Programm (Claude Code) je Nachricht im Hintergrund und gibt ihm nur die Studio-Werkzeuge (mcp_studio.py).
 Kein Zugriff auf Shell oder Dateien. Es gilt die Anmeldung des Nutzers in Claude Code; das Studio sieht keine Zugangsdaten."""
 import urllib.parse, base64, datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, threading, time
-import uuid, orte, versionen
+import uuid, akte, orte, versionen
 HIER = os.path.dirname(os.path.abspath(__file__)); HEIM = os.path.expanduser("~"); LEISE = 0x08000000 if os.name == "nt" else 0
 LAUF, schloss = {}, threading.RLock(); _status = [0, None]; _info, _infoschloss = [0, None], threading.Lock()
 GESPERRT = ("makerworld.com", "*.makerworld.com", "makerworld.com.cn", "*.makerworld.com.cn")      # untersagt automatische und KI-Zugriffe (Nutzungsbedingungen, Abschnitt 9)
@@ -71,18 +71,22 @@ def info(alter=60):
         return _info[1]
 
 DRUCKER = [lambda *a: "Bambu Lab X2D, Druckraum 256 × 256 × 261 mm, 0,4-mm-Düse"]      # setzt der Server: gewählter Drucker
+def nur_modell(d):
+    """Leer, wenn das Projekt gedruckt werden soll."""
+    return "ja" if d and akte.info(d).get("zweck") == "modell" else ""
 def anleitung(art="studio", d=None):
     lies = lambda n: open(os.path.join(HIER, n), encoding="utf-8").read()
     if art == "ablage": return lies("anleitung_ablage.md")
     ordnung = "\n\n" + lies("anleitung_ordnung.md") + "\n\n" + lies("anleitung_internet.md")
     if art == "code":
         t = lies("anleitung_code.md").replace("{DRUCKER}", DRUCKER[0](os.path.basename(d) if d else None)) + ordnung + _regeln()
+        t += nur_modell(d) and "\n\n" + lies("anleitung_modell.md")
         try: t += "\n\n# Notizen des Projekts (CLAUDE.md, aktueller Stand)\n" + open(os.path.join(d, "quelle", "CLAUDE.md"), encoding="utf-8").read()[:60000]
         except OSError: pass
         try: t += "\n\n# Ende der früheren Unterhaltung (Hintergrund, keine neuen Aufträge)\n…" + open(os.path.join(d, "quelle", "FRUEHERER_CHAT.md"), encoding="utf-8").read()[-8000:]
         except OSError: pass
         return t
-    t = lies("anleitung.md").replace("{DRUCKER}", DRUCKER[0](os.path.basename(d) if d else None)) + ordnung; v = json.load(open(os.path.join(HIER, "vorgaben.json"), encoding="utf-8")); z = []
+    t = lies("anleitung.md").replace("{DRUCKER}", DRUCKER[0](os.path.basename(d) if d else None)) + ordnung + (nur_modell(d) and "\n\n" + lies("anleitung_modell.md")); v = json.load(open(os.path.join(HIER, "vorgaben.json"), encoding="utf-8")); z = []
     for typ, d in v.items():
         z.append(f"- `{typ}` ({d['name']}): " + ", ".join(f"{f['k']} = {f['l']}" + (f" [{'|'.join(f['o'])}]" if f.get("o") and len(f["o"]) < 8 else "") + (f" ({d['vorgabe'][f['k']]})" if isinstance(d["vorgabe"].get(f["k"]), (str, bool)) and typ != "code" and d["vorgabe"][f["k"]] != "" else "") for f in d["felder"]))
     t += "\n\n# Alle Schritte: Feld = Bedeutung [Auswahl] (Vorgabe)\n" + "\n".join(z)

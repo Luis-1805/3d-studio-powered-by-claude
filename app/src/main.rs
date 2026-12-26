@@ -1,7 +1,7 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 //! 3D Studio als Desktop-App. Oberfläche und 3D-Ansicht sind Rust, gerechnet wird im Python-Dienst (dienst.py) mit build123d.
 #![allow(dead_code)]
-mod akte; mod ansicht; mod bibliothek; mod bilder; mod chat; mod dialoge; mod dienst; mod druck; mod formel; mod greifer; mod markt; mod messen; mod netz; mod schritte; mod skizze; mod stil; mod symbole; mod testzugang; mod update; mod vorschau; mod werkstatt; mod zeichner; mod zwischen;
+mod akte; mod ansicht; mod ausgabe; mod bibliothek; mod bilder; mod chat; mod dialoge; mod dienst; mod druck; mod filament; mod formel; mod greifer; mod markt; mod messen; mod netz; mod schritte; mod skizze; mod stil; mod symbole; mod testzugang; mod update; mod vorschau; mod werkstatt; mod zeichner; mod zwischen;
 use ansicht::Ansicht;
 use dialoge::{Dialog, Meldung};
 use eframe::egui::{self, *};
@@ -13,11 +13,11 @@ use symbole as sy;
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Modus { Bibliothek, Werkstatt, Ansicht, Markt }
 type Dateiwahl = (Receiver<Vec<String>>, Box<dyn FnOnce(&mut Studio, Vec<String>)>);
 pub struct Studio {
-    pub ctx: Context, pub d: dienst::Dienst, pub bilder: bilder::Bilder, pub a: Ansicht, pub modus: Modus, pub dialoge: Vec<Dialog>, pub meldungen: Vec<Meldung>, test: Option<testzugang::Testzugang>, test_an: Option<u16>,
+    pub ctx: Context, pub d: dienst::Dienst, pub bilder: bilder::Bilder, pub a: Ansicht, pub modus: Modus, pub dialoge: Vec<Dialog>, pub meldungen: Vec<Meldung>, test: Option<testzugang::Testzugang>, pub test_an: Option<u16>,
     pub bib: Value, pub filter: String, pub suche: String, pub kopien: bool, pub wahl: Option<HashSet<String>>, pub neu_text: String, pub vorlagen: Vec<Value>, pub vorschau: HashMap<String, Option<String>>, pub malen: Vec<String>, pub malt: bool,
     pub id: Option<String>, pub datei: Value, pub claude: Value, pub laedt: Option<String>, schliesst: bool, pub gl: Option<std::sync::Arc<eframe::glow::Context>>,
     pub doc: Value, /** Stand am Anfang des Bildes, daran erkennt das Studio Änderungen */ pub basis: Value, pub w: werkstatt::Werk, pub skizze: Option<skizze::Skizze>, pub chat: chat::Chat, pub gross: Option<chat::Gross>, pub bchat: bool, pub taten: Vec<werkstatt::Tat>, pub nach_sichern: Vec<werkstatt::Tat>, spaeter: Vec<(Instant, werkstatt::Tat)>, pub gewaehlt: Option<Dateiwahl>, pub mehrzeilig: bool,
-    pub kat: (String, Rc<Value>), pub drucker: Value, pub export_warte: Option<(String, String)>, pub akte_merk: Option<(String, String)>, pub name_merk: Option<(String, String)>, neu_starten: Option<bool>, daten: Option<String>, fenster: Option<[f32; 5]>, gestartet: Instant, pub markt: markt::Markt, pub upd: update::Upd,
+    pub kat: (String, Rc<Value>), pub drucker: Value, pub export_warte: Option<(String, String)>, /** Druckansicht, sonst Modellansicht */ pub druck: bool, pub neu_modell: bool, pub spulen: Value, pub akte_merk: Option<(String, String)>, pub name_merk: Option<(String, String)>, neu_starten: Option<bool>, daten: Option<String>, fenster: Option<[f32; 5]>, gestartet: Instant, pub markt: markt::Markt, pub upd: update::Upd,
 }
 /// Kurze Zugriffe auf JSON-Felder
 pub fn s<'a>(v: &'a Value, k: &str) -> &'a str { v[k].as_str().unwrap_or("") }
@@ -61,7 +61,7 @@ fn main() -> eframe::Result {
 impl Studio {
     fn neu(cc: &eframe::CreationContext, daten: Option<&str>, test: Option<u16>) -> Result<Self, String> {
         stil::richte_ein(&cc.egui_ctx); match std::env::args().skip_while(|a| a != "--thema").nth(1).as_deref() { Some("hell") => cc.egui_ctx.set_theme(Theme::Light), Some("dunkel") => cc.egui_ctx.set_theme(Theme::Dark), _ => {} } let ctx = cc.egui_ctx.clone(); let vorlagen = std::fs::read_to_string(dienst::heim().join("daten").join("vorlagen.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let mut st = Self { d: dienst::Dienst::starte(ctx.clone(), daten)?, bilder: bilder::Bilder::neu(ctx.clone()), a: Ansicht::default(), modus: Modus::Bibliothek, dialoge: vec![], meldungen: vec![], test: test.and_then(|p| testzugang::Testzugang::neu(ctx.clone(), p)), test_an: test, bib: Value::Null, filter: "alle".into(), suche: String::new(), kopien: false, wahl: None, neu_text: String::new(), vorlagen, vorschau: HashMap::new(), malen: vec![], malt: false, id: None, datei: Value::Null, claude: json!({"da": true, "angemeldet": true}), laedt: None, schliesst: false, gl: cc.gl.clone(), doc: Value::Null, basis: Value::Null, w: Default::default(), skizze: None, chat: Default::default(), gross: None, bchat: false, taten: vec![], nach_sichern: vec![], spaeter: vec![], gewaehlt: None, mehrzeilig: false, kat: ("\0".into(), Rc::new(Value::Null)), drucker: Value::Null, export_warte: None, akte_merk: None, name_merk: None, neu_starten: None, daten: daten.map(str::to_owned), fenster: None, gestartet: Instant::now(), upd: Default::default(), markt: markt::Markt { test: test.is_some(), probe: std::env::args().skip_while(|a| a != "--marktseite").nth(1).filter(|u| u.starts_with("http://127.0.0.1:")), ..Default::default() },
+        let mut st = Self { d: dienst::Dienst::starte(ctx.clone(), daten)?, bilder: bilder::Bilder::neu(ctx.clone()), a: Ansicht::default(), modus: Modus::Bibliothek, dialoge: vec![], meldungen: vec![], test: test.and_then(|p| testzugang::Testzugang::neu(ctx.clone(), p)), test_an: test, bib: Value::Null, filter: "alle".into(), suche: String::new(), kopien: false, wahl: None, neu_text: String::new(), vorlagen, vorschau: HashMap::new(), malen: vec![], malt: false, id: None, datei: Value::Null, claude: json!({"da": true, "angemeldet": true}), laedt: None, schliesst: false, gl: cc.gl.clone(), doc: Value::Null, basis: Value::Null, w: Default::default(), skizze: None, chat: Default::default(), gross: None, bchat: false, taten: vec![], nach_sichern: vec![], spaeter: vec![], gewaehlt: None, mehrzeilig: false, kat: ("\0".into(), Rc::new(Value::Null)), drucker: Value::Null, export_warte: None, druck: true, neu_modell: false, spulen: Value::Null, akte_merk: None, name_merk: None, neu_starten: None, daten: daten.map(str::to_owned), fenster: None, gestartet: Instant::now(), upd: Default::default(), markt: markt::Markt { test: test.is_some(), probe: std::env::args().skip_while(|a| a != "--marktseite").nth(1).filter(|u| u.starts_with("http://127.0.0.1:")), ..Default::default() },
             ctx };
         st.lade_bibliothek(); st.d.ruf("claude_status", json!({}), |s, r| if let Ok(r) = r { s.claude = r }); Ok(st)
     }
@@ -69,7 +69,7 @@ impl Studio {
     pub fn api(&mut self, was: &str, q: Value, f: impl FnOnce(&mut Studio, Value) + 'static) { self.d.ruf(was, q, move |s, r| match r { Ok(v) => f(s, v), Err(e) => s.fehler(e) }) }
     pub fn lade_bibliothek(&mut self) { self.api("bibliothek", json!({}), |s, b| s.bib = b) }
     /// Projekt oder Datei zumachen, ohne zu sichern (das macht der Aufrufer vorher)
-    pub fn schliesse_projekt(&mut self) { let lauf = self.w.lauf + 1; self.w = werkstatt::Werk { lauf, ..Default::default() }; self.id = None; self.doc = Value::Null; self.datei = Value::Null; self.laedt = None; self.wahl = None; self.a.greifer = None; self.a.miss(None); self.a.setze(vec![]); self.chat_wechsel() }
+    pub fn schliesse_projekt(&mut self) { let lauf = self.w.lauf + 1; self.w = werkstatt::Werk { lauf, ..Default::default() }; self.id = None; self.druck = true; self.doc = Value::Null; self.datei = Value::Null; self.laedt = None; self.wahl = None; self.a.greifer = None; self.a.miss(None); self.a.setze(vec![]); self.chat_wechsel() }
     pub fn zur_bibliothek(&mut self) {
         self.modus = Modus::Bibliothek; self.lade_bibliothek()
     }
@@ -100,20 +100,22 @@ impl Studio {
                     self.markt_knoepfe(ui); return }
                     if knopf(sy::PLUS, "Neues Projekt").haupt().zeig(ui).clicked() { self.neues_projekt(None) }
                     if knopf(sy::PRUEFEN, "Auswählen").an(self.wahl.is_some()).zeig(ui).clicked() { self.wahl = if self.wahl.is_some() { None } else { Some(HashSet::new()) } }
+                    if knopf(sy::SPULE, "Filamente").titel("Deine Filamentsammlung, abgeglichen mit Bambu Studio").zeig(ui).clicked() { self.filament_sammlung() }
                     if nur(sy::REGLER, "Einstellungen").zeig(ui).clicked() { self.einstellungen() } self.claude_knopf(ui); self.upd_knopf(ui);
                     let b = ui.available_width().min(340.0); let e = ui.add(stil::eingabe(&mut self.suche, "Modelle suchen").desired_width(b)); testzugang::merke(ui, "Modelle suchen", e.rect);
                 });
             }
             Modus::Werkstatt => {
-                if knopf(sy::ZURUECK, "Modelle").zeig(ui).clicked() { self.bibliothek() } self.name_feld(ui); let mut k = nur(sy::RUECK, "Rückgängig (Strg+Z)").aus(self.w.undo.is_empty()); if k.zeig(ui).clicked() { self.rueckgaengig(false) } k = nur(sy::VOR, "Wiederholen (Strg+Y)").aus(self.w.redo.is_empty()); if k.zeig(ui).clicked() { self.rueckgaengig(true) } if ui.available_width() > 640.0 { stil::leise(ui, self.w.status.clone()); }
-                stil::rechts(ui, |ui| { if knopf(sy::DRUCK, "Exportieren und drucken").haupt().zeig(ui).clicked() { self.exportiere() } if knopf(sy::PRUEFEN, "Prüfen").zeig(ui).clicked() { self.pruefe() } self.projekt_knopf(ui); self.version_knopf(ui); self.claude_knopf(ui); self.mw_knopf(ui) });
+                if knopf(sy::ZURUECK, "Modelle").zeig(ui).clicked() { self.bibliothek() } self.name_feld(ui); let mut k = nur(sy::RUECK, "Rückgängig (Strg+Z)").aus(self.w.undo.is_empty()); if k.zeig(ui).clicked() { self.rueckgaengig(false) } k = nur(sy::VOR, "Wiederholen (Strg+Y)").aus(self.w.redo.is_empty()); if k.zeig(ui).clicked() { self.rueckgaengig(true) } self.ansicht_wahl(ui); if ui.available_width() > 640.0 { stil::leise(ui, self.w.status.clone()); }
+                stil::rechts(ui, |ui| { if self.druck { if self.mit_menue(ui, knopf(sy::DRUCK, "Exportieren und drucken").haupt(), |st, ui| st.export_menue(ui, None)) { self.exportiere() } if knopf(sy::PRUEFEN, "Prüfen").zeig(ui).clicked() { self.pruefe() } } else { let k = knopf(sy::PFEIL, "Exportieren").dahinter().haupt().zeig(ui); Popup::menu(&k).show(|ui| self.export_menue(ui, None)); } self.projekt_knopf(ui); self.version_knopf(ui); self.claude_knopf(ui); self.mw_knopf(ui) });
             }
             Modus::Ansicht => {
                 let pfad = s(&self.datei, "pfad").to_owned(); let bambu = knopf(sy::DRUCK, "In Bambu Studio öffnen");
-                if self.w.zurueck.is_some() { if knopf(sy::ZURUECK, "Zurück zum Modell").zeig(ui).clicked() { self.zurueck_zum_modell() } stil::rechts(ui, |ui| { if bambu.haupt().zeig(ui).clicked() { self.bambu(&pfad) } ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, "Druckplatten", stil::serifen(20.0), f.tinte)); }); return }
-                if knopf(sy::ZURUECK, "Modelle").zeig(ui).clicked() { self.bibliothek() } if self.ist_code() { self.name_feld(ui) }
-                stil::rechts(ui, |ui| { if self.ist_code() { if !pfad.is_empty() && bambu.haupt().zeig(ui).clicked() { self.bambu(&pfad) } self.projekt_knopf(ui); self.version_knopf(ui); self.claude_knopf(ui); self.mw_knopf(ui); ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, s(&self.datei, "rel"), stil::normal(12.5), f.leise)); return }
-                    if !pfad.is_empty() { if knopf(sy::STIFT, "Als Projekt bearbeiten").haupt().zeig(ui).clicked() { let d = self.datei.clone(); self.bearbeite(d) } if bambu.zeig(ui).clicked() { self.bambu(&pfad) } } ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, s(&self.datei, "name"), stil::serifen(20.0), f.tinte)); });
+                if self.w.zurueck.is_some() { if knopf(sy::ZURUECK, "Zurück zum Modell").zeig(ui).clicked() { self.zurueck_zum_modell() } stil::rechts(ui, |ui| { if self.mit_menue(ui, bambu.haupt(), |st, ui| st.export_menue(ui, Some(&pfad))) { self.bambu(&pfad) } ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, "Druckplatten", stil::serifen(20.0), f.tinte)); }); return }
+                if knopf(sy::ZURUECK, "Modelle").zeig(ui).clicked() { self.bibliothek() } if self.ist_code() { self.name_feld(ui) } if !pfad.is_empty() { self.ansicht_wahl(ui) }
+                let raus = |st: &mut Self, ui: &mut Ui, haupt: bool| { if st.druck { if st.mit_menue(ui, if haupt { bambu.haupt() } else { bambu }, |st, ui| st.export_menue(ui, Some(&pfad))) { st.bambu(&pfad) } } else { let k = knopf(sy::PFEIL, "Exportieren").dahinter(); let k = if haupt { k.haupt() } else { k }.zeig(ui); Popup::menu(&k).show(|ui| st.export_menue(ui, Some(&pfad))); } };
+                stil::rechts(ui, |ui| { if self.ist_code() { if !pfad.is_empty() { raus(self, ui, true) } self.projekt_knopf(ui); self.version_knopf(ui); self.claude_knopf(ui); self.mw_knopf(ui); ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, s(&self.datei, "rel"), stil::normal(12.5), f.leise)); return }
+                    if !pfad.is_empty() { if knopf(sy::STIFT, "Als Projekt bearbeiten").haupt().zeig(ui).clicked() { let d = self.datei.clone(); self.bearbeite(d) } raus(self, ui, false) } ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, s(&self.datei, "name"), stil::serifen(20.0), f.tinte)); });
             }
         } }));
         let r = ui.available_rect_before_wrap(); ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, f.linie));
@@ -131,7 +133,7 @@ impl Studio {
             let mi = self.a.messen.as_ref().map(|m| m.flaechen); if knopf(sy::MASS, "Messen").an(mi.is_some()).zeig(ui).clicked() { self.a.miss(if mi.is_some() { None } else { Some(self.a.mess_art) }) }
             if let Some(fl) = mi { for (k, t) in [(false, "Punkt zu Punkt"), (true, "Fläche zu Fläche")] { if knopf(None, t).an(fl == k).zeig(ui).clicked() { self.a.mess_art = k; self.a.miss(Some(k)) } } }
             if knopf(sy::AUGE, "Durchsichtig").an(self.a.glas).zeig(ui).clicked() { self.a.glas = !self.a.glas }
-            if knopf("M3 19h13l5-4V6L16 9zM16 9v10", "Überhänge").an(self.a.ueberhang).zeig(ui).clicked() { self.a.ueberhang = !self.a.ueberhang }
+            if self.druck && knopf("M3 19h13l5-4V6L16 9zM16 9v10", "Überhänge").an(self.a.ueberhang).zeig(ui).clicked() { self.a.ueberhang = !self.a.ueberhang }
             if knopf(sy::QUADER, "Ohne Perspektive").an(self.a.parallel).titel("Gleich große Teile erscheinen gleich groß, egal wie weit sie weg sind. Gut zum Vergleichen und Ausrichten.").zeig(ui).clicked() { self.a.parallel = !self.a.parallel }
             if !r.leer() && !self.a.mit_bett { let m = r.mass(); let g = ui.painter().layout_no_wrap(format!("{} × {} × {} mm", de(m.x as f64, 1), de(m.y as f64, 1), de(m.z as f64, 1)), stil::normal(12.5), f.leise); if ui.available_size_before_wrap().x < g.size().x + 8.0 { ui.end_row() } let (q, _) = ui.allocate_exact_size(vec2(ui.available_size_before_wrap().x, 32.0), Sense::hover()); ui.painter().galley(pos2(q.right() - g.size().x - 4.0, q.center().y - g.size().y / 2.0), g, f.leise); }
         }));

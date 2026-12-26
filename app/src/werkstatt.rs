@@ -10,7 +10,7 @@ pub type Tat = Box<dyn FnOnce(&mut Studio)>;
 #[derive(Default)] pub struct Werk {
     pub rev: Value, pub name: String, pub undo: Vec<Value>, pub redo: Vec<Value>, pub aktiv: Option<String>, pub koerper: Option<String>, pub erg: Value, pub aus: HashSet<String>, pub netze: HashMap<String, Arc<Netz>>,
     pub laeuft: Option<Instant>, pub nochmal: bool, pub passt: bool, pub dreckig: bool, pub sichern_um: Option<Instant>, pub sichert: bool, pub bild_alt: bool, pub status: String, pub merk: Option<(Instant, Id)>, pub reiter: Reiter, pub code_text: Option<(String, String)>, pub param_neu: Option<usize>, pub param_name: Option<(usize, String)>, pub schritt_name: Option<(String, String)>,
-    pub mw: Value, pub akte: Value, pub code: Value, pub lauf: u64,
+    pub mw: Value, /** Zweck, Druckversion und Vorlage */ pub paar: Value, pub akte: Value, pub code: Value, pub lauf: u64,
     pub vor: crate::vorschau::Vor, pub datei: crate::druck::DateiStand, pub entwurf: Value, pub zurueck: Option<String>, pub entwurf_alt: Value,
 }
 #[derive(Clone, Copy, PartialEq)] pub enum TeilTat { Umbenennen, Nur, Alle, Loeschen }
@@ -34,7 +34,7 @@ impl Studio {
     // ---------- Öffnen, rechnen, sichern ----------
     pub fn oeffne(&mut self, id: &str) { let id = id.to_owned(); self.sichere_dann(move |st| st.api("laden", json!({"id": id}), move |st, r| st.offen_geladen(&id, r))) }
     fn offen_geladen(&mut self, id: &str, mut r: Value) {
-        self.wahl = None; let lauf = self.w.lauf + 1; self.w = Werk { lauf, rev: r["rev"].take(), mw: r["mw"].take(), status: "Gespeichert".into(), passt: true, ..Default::default() }; self.id = Some(id.into()); self.datei = Value::Null; self.laedt = None; self.a.miss(None); self.a.schnitt = None; (self.a.glas, self.a.ueberhang, self.a.parallel) = (false, false, false); self.a.greifer = None; self.a.setze(vec![]); self.chat_wechsel();
+        self.wahl = None; let lauf = self.w.lauf + 1; self.druck = r["zweck"] != "modell"; self.w = Werk { lauf, paar: json!({"zweck": r["zweck"], "vorlage": r["vorlage"], "druckversion": r["druckversion"]}), rev: r["rev"].take(), mw: r["mw"].take(), status: "Gespeichert".into(), passt: true, ..Default::default() }; self.id = Some(id.into()); self.datei = Value::Null; self.laedt = None; self.a.miss(None); self.a.schnitt = None; (self.a.glas, self.a.ueberhang, self.a.parallel) = (false, false, false); self.a.greifer = None; self.a.setze(vec![]); self.chat_wechsel();
         if r["doc"]["art"] == "code" { self.doc = Value::Null; self.modus = Modus::Ansicht; self.oeffne_code(id, r); return }
         self.doc = r["doc"].take(); self.basis = self.doc.clone(); self.w.name = s(&self.doc, "name").into(); self.modus = Modus::Werkstatt; self.w.bild_alt = r["bild"] != true; self.betten_neu(); self.a.zeig_alles(Some([1.0, -1.4, 0.9])); self.lade_akte(); self.rechne_neu()
     }
@@ -273,6 +273,11 @@ impl Studio {
         for t in &neu { let mut p = json!({"datei": i["datei"], "teil": t["teil"], "op": "neu"}); if t["ort"].is_array() { p["x"] = json!(rund(z_i(&t["ort"], 0))); p["y"] = json!(rund(z_i(&t["ort"], 1))) } let mut x = self.schritt_neu("import", p); x["name"] = t["name"].clone(); let id = s(&x, "id").to_owned(); if bunt && !s(t, "farbe").is_empty() { let n = self.filament_fuer(s(t, "farbe"), s(t, "profil")); self.doc["filament"][&id] = json!(n) } if let Some(l) = self.doc["schritte"].as_array_mut() { l.push(x) } self.w.aktiv = Some(id) } self.w.passt = true
     }
     fn filament_fuer(&mut self, farbe: &str, profil: &str) -> usize { let Some(l) = self.doc["filamente"].as_array_mut() else { return 1 }; let p = if profil.is_empty() { s(&l[0], "profil").to_owned() } else { profil.into() }; if let Some(i) = l.iter().position(|f| s(f, "farbe").eq_ignore_ascii_case(farbe) && s(f, "profil") == p) { return i + 1 } l.push(json!({"profil": p, "farbe": farbe.to_uppercase()})); l.len() }
+    /// Speicherort im Windows-Dialog wählen
+    pub fn waehle_ziel(&mut self, name: &str, art: &str, f: impl FnOnce(&mut Studio, String) + 'static) {
+        if self.test_an.is_some() { if let Ok(o) = std::env::var("STUDIO_ZIEL") { return f(self, format!("{o}\\{name}.{art}")) } } // Testzugang: ohne Dialog
+        let (tx, rx) = std::sync::mpsc::channel(); let (n, a, ctx) = (format!("{name}.{art}"), art.to_owned(), self.ctx.clone()); std::thread::spawn(move || { let r = rfd::FileDialog::new().set_title("Speichern unter").add_filter(a.to_uppercase(), &[&a]).set_file_name(n).save_file(); let _ = tx.send(r.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()); ctx.request_repaint() }); self.gewaehlt = Some((rx, Box::new(move |st, l| if let Some(z) = l.into_iter().next() { f(st, z) })))
+    }
     /// Dateien im Windows-Dialog wählen, ohne das Fenster anzuhalten
     pub fn waehle_dateien(&mut self, titel: &str, arten: &[&str], f: impl FnOnce(&mut Studio, Vec<String>) + 'static) { let (tx, rx) = std::sync::mpsc::channel(); let (t, a, ctx) = (titel.to_owned(), arten.iter().map(|a| a.to_string()).collect::<Vec<_>>(), self.ctx.clone()); std::thread::spawn(move || { let r = rfd::FileDialog::new().set_title(t).add_filter("Dateien", &a).pick_files().unwrap_or_default(); let _ = tx.send(r.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()); ctx.request_repaint() }); self.gewaehlt = Some((rx, Box::new(f))) }
 }

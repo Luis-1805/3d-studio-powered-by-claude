@@ -1,5 +1,6 @@
 """STL- und 3MF-Dateien lesen (ohne Zusatzpakete). lade(pfad) -> [{"name", "farbe", "v": (n,3), "f": (m,3)}] in mm."""
 import json, math, os, posixpath, re, xml.etree.ElementTree as ET, zipfile
+from xml.sax.saxutils import escape
 import numpy as np
 
 EINHEIT = {"micron": .001, "millimeter": 1, "centimeter": 10, "inch": 25.4, "foot": 304.8, "meter": 1000}
@@ -183,6 +184,31 @@ def auf_bett(g, bett, drucker):
 def stl_schreiben(pfad, v, f):
     d = np.zeros(len(f), np.dtype([("n", "<f4", 3), ("p", "<f4", (3, 3)), ("a", "<u2")])); d["p"] = np.asarray(v, np.float32)[np.asarray(f)]
     with open(pfad, "wb") as h: h.write(b"\0" * 80 + len(f).to_bytes(4, "little") + d.tobytes())
+def schreibe(pfad, art, teile):
+    """Teile [{name, farbe, v, f}] als stl, obj, 3mf oder glb schreiben, in ihrer jetzigen Lage. STL kennt nur ein gemeinsames Netz ohne Farben."""
+    import trimesh; T = [{**t, "farbe": (t.get("farbe") or "#8A949E")[:7], "v": np.asarray(t["v"], float), "f": np.asarray(t["f"], np.int64)} for t in teile]; x = lambda s: escape(str(s or "Teil"), {'"': "&quot;"})
+    if art == "stl":
+        ab = np.cumsum([0] + [len(t["v"]) for t in T]); return stl_schreiben(pfad, np.vstack([t["v"] for t in T]), np.vstack([t["f"] + a for t, a in zip(T, ab)]))
+    if art == "obj":
+        mtl = os.path.splitext(pfad)[0] + ".mtl"; F = list(dict.fromkeys(t["farbe"] for t in T)); n = 1
+        with open(mtl, "w", encoding="utf-8") as h: h.writelines(f"newmtl farbe{i}\nKd {' '.join(f'{int(f[j:j + 2], 16) / 255:.4f}' for j in (1, 3, 5))}\n" for i, f in enumerate(F))
+        with open(pfad, "w", encoding="utf-8") as h:
+            h.write(f"mtllib {os.path.basename(mtl)}\n")
+            for t in T: h.write("o " + re.sub(r"\s+", "_", t["name"] or "Teil") + "\n" + "".join("v %.5f %.5f %.5f\n" % tuple(p) for p in t["v"]) + f"usemtl farbe{F.index(t['farbe'])}\n" + "".join("f %d %d %d\n" % tuple(d) for d in t["f"] + n)); n += len(t["v"])
+        return
+    if art == "3mf":
+        F = list(dict.fromkeys(t["farbe"] for t in T)); o = []
+        for i, t in enumerate(T): o.append(f'<object id="{i + 2}" type="model" name="{x(t["name"])}" pid="1" pindex="{F.index(t["farbe"])}"><mesh><vertices>' + "".join('<vertex x="%.5f" y="%.5f" z="%.5f"/>' % tuple(p) for p in t["v"]) + "</vertices><triangles>" + "".join('<triangle v1="%d" v2="%d" v3="%d"/>' % tuple(d) for d in t["f"]) + "</triangles></mesh></object>")
+        with zipfile.ZipFile(pfad, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')
+            z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
+            z.writestr("3D/3dmodel.model", '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="de" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><basematerials id="1">' + "".join(f'<base name="Farbe {i + 1}" displaycolor="{f}FF"/>' for i, f in enumerate(F)) + "</basematerials>" + "".join(o) + "</resources><build>" + "".join(f'<item objectid="{i + 2}"/>' for i in range(len(T))) + "</build></model>")
+        return
+    s = trimesh.Scene()                                                     # glTF rechnet in Metern, y zeigt nach oben
+    for i, t in enumerate(T):
+        m = trimesh.Trimesh(t["v"][:, [0, 2, 1]] * [.001, .001, -.001], t["f"], process=False); c = [int(t["farbe"][j:j + 2], 16) for j in (1, 3, 5)]
+        m.visual = trimesh.visual.TextureVisuals(material=trimesh.visual.material.PBRMaterial(baseColorFactor=[*c, 255], metallicFactor=0.0, roughnessFactor=0.6)); s.add_geometry(m, geom_name=f"{t['name'] or 'Teil'} {i + 1}", node_name=f"{t['name'] or 'Teil'} {i + 1}")
+    with open(pfad, "wb") as h: h.write(s.export(file_type="glb"))
 def lade(pfad): return lade_stl(pfad) if pfad.lower().endswith(".stl") else lade_3mf(pfad)
 
 def bild_3mf(pfad):

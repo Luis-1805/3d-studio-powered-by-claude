@@ -25,7 +25,7 @@ def schreib(p, d):
     with open(t, "wb") as f: f.write(d if isinstance(d, bytes) else json.dumps(d, ensure_ascii=False, indent=1).encode())
     versionen.ersetze(t, p)
 X2D = "Bambu Lab X2D 0.4 nozzle"
-def einst(): return {"ordner": [p for p in (os.path.join(HEIM, "Downloads"),) if os.path.isdir(p)], "favoriten": [], "material": "PETG", "rollen": [{"profil": druckdaten.STANDARD, "farbe": "#8A949E", "name": ""}], "drucker": X2D, "fluss": "standard", "freigabe": "fragen", **lies(EINST, {})}
+def einst(): return {"ordner": [p for p in (os.path.join(HEIM, "Downloads"),) if os.path.isdir(p)], "favoriten": [], "material": "PETG", "rollen": [{"profil": druckdaten.STANDARD, "farbe": "#8A949E", "name": ""}], "drucker": X2D, "fluss": "standard", "freigabe": "fragen", "web_sprache": "de", **lies(EINST, {})}
 
 # ---------- Kernprozess ----------
 class Kern:
@@ -134,7 +134,7 @@ def a_bibliothek(q):
             if d.is_dir() and not d.name.startswith("_") and os.path.exists(f):
                 b = os.path.join(d.path, "vorschau.png"); j = lies(f)
                 if j is None: continue
-                pro.append({"id": d.name, "name": j.get("name", d.name), "zeit": os.path.getmtime(f), "bild": os.path.getmtime(b) if os.path.exists(b) else 0, "schritte": len(j.get("schritte", [])), "art": j.get("art", "studio"), **akte.stand(d.path), "druck": LAGER.bekannt(h) if (h := haupt(d.path)) else None, "datei": h if j.get("art") == "code" else "", "mw": mw_karte(d.path), **{k: v for k, v in akte.info(d.path).items() if k in ("kategorie", "status", "beschreibung")}})
+                pro.append({"id": d.name, "name": j.get("name", d.name), "zeit": os.path.getmtime(f), "bild": os.path.getmtime(b) if os.path.exists(b) else 0, "schritte": len(j.get("schritte", [])), "art": j.get("art", "studio"), **akte.stand(d.path), "druck": LAGER.bekannt(h) if (h := haupt(d.path)) else None, "datei": h if j.get("art") == "code" else "", "mw": mw_karte(d.path), **{k: v for k, v in akte.info(d.path).items() if k in ("kategorie", "status", "beschreibung", "zweck")}})
     gesehen, besucht = set(), set()
     for w in e["ordner"]:
         for wurzel, dirs, files in os.walk(w):
@@ -228,17 +228,70 @@ def doc_lies(i): return filamente_in(lies(pdatei(i)))
 def a_filamente(q):
     """Alle Sorten, die Bambu Studio für den Drucker kennt, mit den Farben von Bambu Lab, dazu die eigenen Rollen."""
     d = q.get("drucker") or geraet(q.get("id"))[0]; N = druckdaten.farbnamen()
-    return {"rollen": einst()["rollen"], "sorten": [{"profil": k, "typ": v["typ"], "farben": N.get(k, [])} for k, v in druckdaten.katalog(d).items()]}
+    return {"rollen": einst()["rollen"], "spulen": spulen_stand(d)["liste"], "sorten": [{"profil": k, "typ": v["typ"], "farben": N.get(k, [])} for k, v in druckdaten.katalog(d).items()]}
 def a_ki_filamente(q):
     r = a_filamente(q); w = str(q.get("suche") or "").lower().split()
-    return {"rollen_des_nutzers": r["rollen"], "sorten": [f"{s['profil']} ({s['typ']})" + (": " + ", ".join(f"{f['name']} {f['farbe']}" for f in s["farben"]) if w else "") for s in r["sorten"] if all(x in s["profil"].lower() for x in w)]}
+    return {"rollen_des_nutzers": r["rollen"] + [{k: x[k] for k in ("profil", "farbe", "rest") if x.get(k)} for x in r["spulen"] if x["profil"]], "sorten": [f"{s['profil']} ({s['typ']})" + (": " + ", ".join(f"{f['name']} {f['farbe']}" for f in s["farben"]) if w else "") for s in r["sorten"] if all(x in s["profil"].lower() for x in w)]}
+
+# ---------- Filamentsammlung ----------
+def spulen_stand(drucker=None):
+    """Spulen aus dem Filamentmanager (letzter Abgleich mit dem Bambu-Konto) oder, ohne Konto, was in Bambu Studio zuletzt eingestellt war."""
+    d = drucker or einst()["drucker"]; N = druckdaten.farbnamen(); r = {"quelle": "pc", "stand": 0, "liste": []}; konto = False
+    if not konto: r["liste"] = [{"id": "", "marke": "", "typ": "", "name": n, "fid": "", "farbe": f, "farben": [f], "rest": 0, "gesamt": 0, "notiz": "", "drin": False, "geraet": ""} for n, f in druckdaten.zuletzt()]
+    for x in r["liste"]:
+        x["profil"] = druckdaten.zuordnen(d, x["name"], x["marke"], x["typ"], x["fid"]); x["farbname"] = next((f["name"] for f in N.get(x["profil"], []) if f["farbe"].upper() == x["farbe"]), "")
+    return r
+def a_spulen(q):
+    """tu: abgleich, neu (profil, farbe, gewicht, notiz), aendern (spule, rest, notiz) oder weg (spule); ohne tu der letzte Stand."""
+    tu = q.get("tu"); an = False; g = lambda k: min(20000, max(0, round(float(q.get(k) or 0))))
+    return {**spulen_stand(), "konto": an}
+
+def zweck(d): return "modell" if akte.info(d).get("zweck") == "modell" else "druck"
+def paar(d): i = akte.info(d); return {"zweck": zweck(d), **{k: i[k] for k in ("vorlage", "druckversion") if i.get(k) and os.path.exists(os.path.join(DATEN, i[k], "projekt.json"))}}
+def a_druckversion(q):
+    """Kopie eines Modells zum Drucken, auf Wunsch in anderer Größe. Das Original bleibt, beide kennen einander."""
+    d = projekt(q["id"]); f = float(q.get("faktor") or 1); da = paar(d).get("druckversion")
+    if ist_code(q["id"]): raise Fehler("Skript-Projekte bekommen keine Kopie. Wechsle dort einfach in die Druckansicht")
+    if da and not q.get("neu"): return {"id": da}
+    if not 1e-4 <= f <= 1e4: raise Fehler("Diese Größe geht nicht")
+    with psperre:
+        n = a_duplizieren({"id": q["id"], "name": q["id"] + " (Druck)"})["id"]; akte.setze(projekt(n), {"zweck": "druck", "vorlage": q["id"]}); akte.setze(d, {"druckversion": n})
+        if abs(f - 1) > 1e-6:
+            j = lies(pdatei(n)); ids = {s["id"] for s in j["schritte"]}
+            for k in q.get("koerper") or []:
+                i = next(x for x in (f"massstab{z}" for z in range(1, 10000)) if x not in ids); ids.add(i); j["schritte"].append({"id": i, "typ": "verschieben", "name": "Druckgröße", "p": {"ziel": k, "s": f"{f:.6g}", "kopie": False, "x": "0", "y": "0", "z": "0", "rx": "0", "ry": "0", "rz": "0"}})
+            schreib(pdatei(n), j); sichern(n, "Auf Druckgröße gebracht")
+    return {"id": n}
+
+FORMATE = {"stl", "3mf", "obj", "glb", "step"}
+def a_speichern_als(q):
+    """Projekt (doc, koerper) oder Modelldatei (pfad) in ein anderes Format, an den Ort, den der Nutzer im Dialog gewählt hat."""
+    art, ziel = q["art"], os.path.abspath(q["ziel"]); quelle_ = modelldatei(q["pfad"]) if q.get("pfad") else None; e = "." + art
+    if art not in FORMATE: raise Fehler("Dieses Format geht nicht")
+    if not ziel.lower().endswith((e, ".stp") if art == "step" else e): ziel += e
+    if not os.path.isdir(os.path.dirname(ziel)): raise Fehler("Den Zielordner gibt es nicht")
+    if quelle_ and os.path.normcase(os.path.realpath(ziel)) == os.path.normcase(quelle_): raise Fehler("Das ist die geöffnete Datei selbst. Bitte einen anderen Namen wählen")
+    typ = quelle_.lower().rsplit(".", 1)[-1].replace("stp", "step") if quelle_ else ""; tmp = ziel + ".neu" + e; r = {"hinweise": []}
+    try:
+        if typ == art: shutil.copyfile(quelle_, tmp)
+        elif quelle_ and typ != "step":
+            if art == "step": raise Fehler("Diese Datei ist ein Netz. Für STEP braucht es genaue Flächen")
+            netzdatei.schreibe(tmp, art, netzdatei.lade(quelle_))
+        else:
+            doc = {"name": os.path.basename(quelle_), "params": [], "schritte": [{"id": "i", "typ": "import", "name": os.path.splitext(os.path.basename(quelle_))[0], "p": {"datei": quelle_}}]} if quelle_ else q["doc"]
+            r = KERN("wandeln", {"doc": doc, "ordner": projekt(q["id"]) if not quelle_ else "", "koerper": None if quelle_ else q.get("koerper"), "art": art, "ziel": tmp}, 180)
+        os.replace(tmp, ziel)
+        if art == "obj" and os.path.exists(m := os.path.splitext(tmp)[0] + ".mtl"):                 # die Farben liegen bei OBJ in einer zweiten Datei
+            z = os.path.splitext(ziel)[0] + ".mtl"; os.replace(m, z); t = open(ziel, encoding="utf-8").read().replace(os.path.basename(m), os.path.basename(z), 1); schreib(ziel, t.encode())
+    finally: os.path.exists(tmp) and os.remove(tmp)
+    return {"pfad": ziel, "hinweise": r["hinweise"]}
 
 def a_neu(q):
     with psperre:
         n = frei(q["name"]); doc = {"name": n, "params": [], "schritte": [], "filamente": [], "filament": {}, **{k: v for k, v in (q.get("doc") or {}).items() if k in ("params", "schritte", "farben", "filamente", "filament")}}; filamente_in(doc)
-        schreib(os.path.join(DATEN, n, "projekt.json"), doc); sichern(n); akte.setze(projekt(n), {k: q[k] for k in ("kategorie", "beschreibung") if q.get(k)}); return {"id": n, "doc": doc, "rev": versionen.rev(projekt(n))}
+        schreib(os.path.join(DATEN, n, "projekt.json"), doc); sichern(n); akte.setze(projekt(n), {k: q[k] for k in ("kategorie", "beschreibung", "zweck") if q.get(k)}); return {"id": n, "doc": doc, "rev": versionen.rev(projekt(n))}
 def a_laden(q):
-    with psperre: f = pdatei(q["id"]); return {"id": q["id"], "doc": filamente_in(lies(f)), "rev": versionen.rev(os.path.dirname(f)), "bild": os.path.exists(os.path.join(os.path.dirname(f), "vorschau.png")), "mw": mw_karte(os.path.dirname(f))}
+    with psperre: f = pdatei(q["id"]); return {**paar(os.path.dirname(f)), "id": q["id"], "doc": filamente_in(lies(f)), "rev": versionen.rev(os.path.dirname(f)), "bild": os.path.exists(os.path.join(os.path.dirname(f), "vorschau.png")), "mw": mw_karte(os.path.dirname(f))}
 def a_speichern(q):
     d = projekt(q["id"]); doc = q["doc"]; f = os.path.join(d, "projekt.json")
     if not isinstance(doc.get("schritte"), list): raise Fehler("Unvollständiges Projekt, nicht gespeichert")
@@ -256,11 +309,14 @@ def a_umbenennen(q):
         alt = projekt(q["id"]); ruhig(q["id"]); sichern(q["id"]); j = lies(os.path.join(alt, "projekt.json")); n = frei(q["name"]) if q["name"].lower() != q["id"].lower() else q["name"]
         projekt(n, False)
         if n != q["id"]: os.rename(alt, os.path.join(DATEN, n))
+        for a, b in (("vorlage", "druckversion"), ("druckversion", "vorlage")):
+            o = akte.info(projekt(n)).get(a)
+            if o and os.path.exists(os.path.join(DATEN, o, "projekt.json")) and akte.info(projekt(o)).get(b) == q["id"]: akte.setze(projekt(o), {b: n})
         akte.projektname(DATEN, q["id"], n); j["name"] = n; schreib(os.path.join(DATEN, n, "projekt.json"), j); sichern(n, f"Umbenannt in „{n}“"); return {"id": n, "rev": versionen.rev(projekt(n))}
 def a_duplizieren(q):
     with psperre:
-        d = projekt(q["id"]); n = frei(q["id"] + " Kopie"); shutil.copytree(d, os.path.join(DATEN, n), ignore=shutil.ignore_patterns("export", ".git", "bilder", "chat.json", "info.json"))
-        j = lies(os.path.join(DATEN, n, "projekt.json")); akte.setze(projekt(n), {"kategorie": akte.info(d)["kategorie"], "beschreibung": akte.info(d)["beschreibung"]}); j["name"] = n; schreib(os.path.join(DATEN, n, "projekt.json"), j); sichern(n, f"Kopie von „{q['id']}“"); return {"id": n}
+        d = projekt(q["id"]); n = frei(q.get("name") or q["id"] + " Kopie"); shutil.copytree(d, os.path.join(DATEN, n), ignore=shutil.ignore_patterns("export", ".git", "bilder", "chat.json", "info.json"))
+        j = lies(os.path.join(DATEN, n, "projekt.json")); akte.setze(projekt(n), {"kategorie": akte.info(d)["kategorie"], "beschreibung": akte.info(d)["beschreibung"], "zweck": zweck(d)}); j["name"] = n; schreib(os.path.join(DATEN, n, "projekt.json"), j); sichern(n, f"Kopie von „{q['id']}“"); return {"id": n}
 def a_loeschen(q):
     with psperre:
         d = projekt(q["id"]); ruhig(q["id"]); sichern(q["id"]); os.makedirs(KORB, exist_ok=True); z = os.path.join(KORB, f"{q['id']} {datetime.datetime.now():%Y-%m-%d %H-%M-%S}"); os.rename(d, z); return {"ort": z}
@@ -748,7 +804,7 @@ def a_akte(q):
     return {**{k: v for k, v in i.items() if k != "marken"}, **akte.stand(d), "geraet": mein_drucker(q["id"]), "allgemein": mein_drucker(), "duesen": next((x["duesen"] for x in druckdaten.drucker() if x["name"] == mein_drucker()["name"]), []), "zugeordnet": [{"pfad": p, "name": os.path.basename(p), **e} for p, e in ab.items() if e.get("projekt") == q["id"] and os.path.exists(p)]}
 def akte_neu(i): melde_alle({"art": "akte", "id": i})
 def a_info(q):
-    akte.setze(projekt(q["id"]), {k: q[k] for k in ("kategorie", "status", "beschreibung", "skripte") if k in q})
+    akte.setze(projekt(q["id"]), {k: q[k] for k in ("kategorie", "status", "beschreibung", "skripte", "zweck") if k in q})
     if "duese" in q:
         x = q["duese"]; w = einst()["drucker"]; D = {y["mm"]: y for d in druckdaten.drucker() if any(z["profil"] == w for z in d["duesen"]) for y in d["duesen"]}
         if x and (str(x.get("mm")) not in D or x.get("fluss", "standard") not in D[str(x["mm"])]["arten"]): raise Fehler("Diese Düse gibt es für deinen Drucker nicht")
@@ -1123,6 +1179,7 @@ def a_slicen(q):
     return {"platten": r}
 def a_oeffnen(q):
     p = erlaubt(q["pfad"])
+    if q["womit"] == "wahl": p = modelldatei(p); os.environ.get("STUDIO_TEST") or subprocess.Popen(["rundll32.exe", "shell32.dll,OpenAs_RunDLL", p]); return {}      # Windows fragt nach dem Programm
     if q["womit"] == "bambu":
         if not os.path.exists(BAMBU): raise Fehler("Bambu Studio ist auf diesem PC nicht installiert")
         p, hin = fuer_mich(modelldatei(p)); os.environ.get("STUDIO_TEST") or subprocess.Popen([BAMBU, p]); return {"hinweis": hin, "pfad": p}
@@ -1130,7 +1187,7 @@ def a_oeffnen(q):
     else: subprocess.Popen(f'explorer /select,"{p}"')
     return {}
 def a_bild(q): schreib(vkey(modelldatei(q["pfad"])), base64.b64decode(q["png"].split(",")[-1])); return {}
-def a_drucker(q): return {"drucker": druckdaten.drucker(), "wahl": mein_drucker(q.get("id")), "bett": druckdaten.bett(einst()["drucker"]), "satz": drucker_satz(q.get("id")), "freigabe": einst()["freigabe"]}
+def a_drucker(q): return {"drucker": druckdaten.drucker(), "wahl": mein_drucker(q.get("id")), "bett": druckdaten.bett(einst()["drucker"]), "satz": drucker_satz(q.get("id")), **{k: einst().get(k) for k in ("freigabe", "web_sprache", "mw_sprache")}}
 def a_platte(q): return {"platte": druckdaten.platte(float(q["b"]), float(q["t"]), mein_drucker()["name"])}
 def drucker_satz(i=None): m, b = mein_drucker(i), druckdaten.bett(einst()["drucker"]); return f"Bambu Lab {m['name']}, Druckraum {b[0]:.0f} × {b[1]:.0f} × {b[2]:.0f} mm, {str(m['duese']).replace('.', ',')}-mm-Düse" + (" (High Flow)" if m["fluss"] == "high" else "")
 def a_einstellungen(q):
@@ -1143,6 +1200,7 @@ def a_einstellungen(q):
         if e["fluss"] not in druckdaten.arten(e["drucker"]): e["fluss"] = "standard"
         if "freigabe" in q: e["freigabe"] = "alle" if q["freigabe"] == "alle" else "fragen"
         if q.get("update") in ("auto", "melden", "aus"): e["update"] = q["update"]
+        if q.get("web_sprache") in ("de", "en"): e["web_sprache"] = q["web_sprache"]
         if "rollen" in q: e["rollen"] = filamentliste(q["rollen"], e["drucker"])[:60] or e["rollen"][:1]
         for o in e["ordner"]:
             if not os.path.isdir(o): raise Fehler(f"Den Ordner „{o}“ gibt es nicht")

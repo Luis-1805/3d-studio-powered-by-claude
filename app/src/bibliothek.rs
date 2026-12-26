@@ -16,7 +16,12 @@ enum Tat { Oeffne(String), Datei(Value), Stern(String), Waehle(String), Umbenenn
 }
 
 impl Studio {
-    pub fn neues_projekt(&mut self, v: Option<Value>) { let n = v.as_ref().map(|v| s(v, "name").to_owned()).unwrap_or("Neues Projekt".into()); self.eingabe("Name des Projekts", &n, "Anlegen", 60, move |st, n| st.api("neu", json!({"name": n, "doc": v}), |st, r| { let id = s(&r, "id").to_owned(); st.oeffne(&id) })) }
+    pub fn neues_projekt(&mut self, v: Option<Value>) { let n = v.as_ref().map(|v| s(v, "name").to_owned()).unwrap_or("Neues Projekt".into()); let (mut n, mut erst) = (n, true); let mut modell = v.is_none() && self.neu_modell;
+        self.dialog("Neues Projekt", 640.0, move |st, ui| {
+            let mut a = stil::eingabe(&mut n, "Name des Projekts").char_limit(60).desired_width(f32::INFINITY).show(ui); testzugang::merke(ui, "Name", a.response.rect); if erst { erst = false; a.response.request_focus(); a.state.cursor.set_char_range(Some(text::CCursorRange::two(text::CCursor::new(0), text::CCursor::new(n.chars().count())))); a.state.clone().store(ui.ctx(), a.response.id); } let enter = a.response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            zweck_wahl(ui, &mut modell); stil::leise(ui, if modell { "Ohne Druckplatte, Filamente und Druckprüfung. Eine Druckversion kannst du später mit einem Klick erstellen." } else { "Mit Druckplatte, Filamenten, Druckzeit und Druckprüfung." });
+            let leer = n.trim().is_empty(); let e = fuss(ui, Some(("Anlegen", false, leer))); if (enter && !leer) || matches!(e, Fuss::Ja) { st.neu_modell = modell; st.api("neu", json!({"name": n.trim(), "doc": v, "zweck": if modell { "modell" } else { "druck" }}), |st, r| { let id = s(&r, "id").to_owned(); st.oeffne(&id) }); return true } matches!(e, Fuss::Zu)
+        }) }
     fn favorit(&self, k: &str) -> bool { liste(&self.bib, "favoriten").iter().any(|f| f == k) }
     fn tue(&mut self, t: Tat) {
         let neu = |st: &mut Studio, _: Value| st.bibliothek();
@@ -34,7 +39,7 @@ impl Studio {
             Tat::KatName(k) => self.eingabe("Kategorie umbenennen", &k.clone(), "Umbenennen", 60, move |st, n| { st.filter = format!("k:{n}"); st.api("kategorien", json!({"umbenennen": {k: n}}), neu) }),
             Tat::KatWeg(k) => { let u = liste(&self.bib, "kategorien").iter().any(|x| x.as_str().is_some_and(|x| x.starts_with(&format!("{k} / ")))); self.frage("Kategorie löschen?", format!("„{k}“ verschwindet. Die Modelle darin bleiben und haben danach keine Kategorie.{}", if u { " Unterkategorien bleiben als eigene Kategorien erhalten." } else { "" }), "Löschen", true, move |st| { st.filter = "alle".into(); st.api("kategorien", json!({"umbenennen": {k: ""}}), neu) }) }
             Tat::Zurueck => self.api("ablage_zurueck", json!({}), |st, _| { st.melde("Die Zuordnung von vorher gilt wieder."); st.bibliothek() }),
-            Tat::Los => { let t = self.neu_text.trim().to_owned(); if t.is_empty() { return } if self.claude["angemeldet"] != true { return self.anmelden() } let n: String = t.split(['.', ',', ';', ':', '\n']).next().unwrap_or("").chars().take(42).collect(); self.api("neu", json!({"name": if n.trim().is_empty() { "Neues Teil" } else { n.trim() }}), move |st, r| { st.neu_text.clear(); let id = s(&r, "id").to_owned(); st.oeffne_dann(&id, move |st| st.chat_start(&t)) }) }
+            Tat::Los => { let t = self.neu_text.trim().to_owned(); if t.is_empty() { return } if self.claude["angemeldet"] != true { return self.anmelden() } let n: String = t.split(['.', ',', ';', ':', '\n']).next().unwrap_or("").chars().take(42).collect(); self.api("neu", json!({"name": if n.trim().is_empty() { "Neues Teil" } else { n.trim() }, "zweck": if self.neu_modell { "modell" } else { "druck" }}), move |st, r| { st.neu_text.clear(); let id = s(&r, "id").to_owned(); st.oeffne_dann(&id, move |st| st.chat_start(&t)) }) }
             Tat::Sortiere => { if self.claude["angemeldet"] != true { return self.anmelden() } self.bchat = true; self.chat_wechsel(); self.chat_vorgabe("Ordne alle Modelle, die noch keine Kategorie haben, sinnvollen Kategorien zu. Markiere Testdrucke und fremde Vorlagen als solche und ordne Dateien vorhandenen Projekten zu, wo es eindeutig ist.") }
         }
     }
@@ -112,7 +117,7 @@ impl Studio {
             ui.set_width(ui.available_width() - 8.0); ui.spacing_mut().item_spacing = vec2(8.0, 0.0); ui.add_space(16.0);
             if start {
                 ui.add_space(18.0); stil::text(ui, "Mit Claude ein neues Teil bauen", stil::serifen(28.0), f.tinte); ui.add_space(12.0);
-                ui.horizontal(|ui| { let b = ui.available_width() - 78.0; let r = ui.add_sized([b, 64.0], TextEdit::multiline(&mut self.neu_text).hint_text("Zum Beispiel: Wandhalter für einen Akkuschrauber, 60 mm Griffbreite, zwei Schrauben M4").desired_rows(2).margin(Margin::symmetric(14, 12)).return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))); testzugang::merke(ui, "Neues Teil", r.rect); let enter = r.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift); let mut k = knopf(None, "Bauen").haupt(); k.hoch = 64.0; if k.zeig(ui).clicked() || enter { taten.push(Tat::Los) } });
+                ui.horizontal(|ui| { let b = ui.available_width() - 78.0; let r = ui.add_sized([b, 64.0], TextEdit::multiline(&mut self.neu_text).hint_text(if self.neu_modell { "Zum Beispiel: Kleines Raumschiff mit runden Düsen und blauen Streifen" } else { "Zum Beispiel: Wandhalter für einen Akkuschrauber, 60 mm Griffbreite, zwei Schrauben M4" }).desired_rows(2).margin(Margin::symmetric(14, 12)).return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))); testzugang::merke(ui, "Neues Teil", r.rect); let enter = r.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift); let mut k = knopf(None, "Bauen").haupt(); k.hoch = 64.0; if k.zeig(ui).clicked() || enter { taten.push(Tat::Los) } }); ui.add_space(6.0); zweck_wahl(ui, &mut self.neu_modell);
                 ui.add_space(6.0); if self.claude["angemeldet"] == true { ui.horizontal(|ui| self.modell_knopf(ui)); } else { ui.horizontal(|ui| { stil::text(ui, crate::chat::DAFUER, stil::normal(14.0), f.leise); if knopf(None, crate::chat::VERBINDEN).haupt().zeig(ui).clicked() { self.anmelden() } }); }
                 ui.add_space(22.0); stil::h2(ui, "Selbst beginnen"); ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| { ui.spacing_mut().item_spacing = vec2(8.0, 8.0); if vorlage(ui, &f, "Leeres Projekt", "Selbst zeichnen und bauen") { taten.push(Tat::Neu(None)) } for v in &self.vorlagen { if vorlage(ui, &f, s(v, "name"), s(v, "text")) { taten.push(Tat::Neu(Some(v.clone()))) } } });
@@ -121,7 +126,7 @@ impl Studio {
             let gruppen = [(meine, p_da.clone(), true)];
             for (titel, l, eigen) in &gruppen { if l.is_empty() { continue } let _ = eigen; stil::h2(ui, *titel); ui.add_space(10.0); ui.push_id(*titel, |ui| raster(ui, l.len(), |ui, i, r| {
                 let p = l[i]; let (id, name) = (s(p, "id"), s(p, "name")); let k = format!("p:{id}"); let sc = p["schritte"].as_u64().unwrap_or(0);
-                let mut u: Vec<String> = vec![]; if !s(p, "version").is_empty() { u.push(format!("Version {}{}", s(p, "version"), if s(p, "reife") == "frei" { " ✓" } else { "" })) } let st = s(&b["status"], s(p, "status")); if !st.is_empty() { u.push(st.into()) } u.push(if s(p, "art") == "code" { "Skript-Projekt".into() } else if sc == 1 { "1 Schritt".into() } else { format!("{sc} Schritte") });
+                let mut u: Vec<String> = vec![]; if !s(p, "version").is_empty() { u.push(format!("Version {}{}", s(p, "version"), if s(p, "reife") == "frei" { " ✓" } else { "" })) } let st = s(&b["status"], s(p, "status")); if !st.is_empty() { u.push(st.into()) } u.push(if s(p, "art") == "code" { "Skript-Projekt".into() } else if sc == 1 { "1 Schritt".into() } else { format!("{sc} Schritte") }); if s(p, "zweck") == "modell" { u.push("nicht zum Drucken".into()) }
                 let auf = Tat::Oeffne(id.into());
                 let bild =
                     if z(p, "bild") > 0.0 { Some((format!("{k}|{}", p["bild"]), json!({"id": id}))) } else if !s(p, "datei").is_empty() { Some((format!("{}|{}", s(p, "datei"), p["zeit"]), json!({"pfad": p["datei"]}))) } else { None };
@@ -180,6 +185,8 @@ impl Studio {
 }
 struct Karte<'a> { kenn: &'a str, titel: &'a str, unter: &'a str, druck: &'a Value, mark: &'a str, bild: Option<(String, Value)>, fav: bool, datei: bool,
 }
+/// Zum Drucken oder nur als Modell
+fn zweck_wahl(ui: &mut Ui, modell: &mut bool) { ui.horizontal(|ui| { ui.spacing_mut().item_spacing.x = 4.0; for (an, sym, t) in [(false, sy::DRUCK, "Zum Drucken"), (true, sy::QUADER, "Nur als 3D-Modell")] { if knopf(sym, t).an(*modell == an).zeig(ui).clicked() { *modell = an } } }); }
 fn m(ui: &mut Ui, sym: &str, t: &str) -> bool { let k = knopf(sym, t).links().breit(230.0); let k = if sym == sy::WEG { stil::Knopf { art: stil::Art::Still, ..k } } else { k.still() }; let r = k.zeig(ui).clicked(); if r { ui.close() } r }
 fn vorlage(ui: &mut Ui, f: &Farben, t: &str, u: &str) -> bool {
     let (a, b) = (ui.painter().layout_no_wrap(t.into(), stil::dick(14.0), f.tinte), ui.painter().layout_no_wrap(u.into(), stil::normal(12.5), f.leise)); let (r, e) = ui.allocate_exact_size(vec2(a.size().x.max(b.size().x) + 24.0, a.size().y + b.size().y + 18.0), Sense::click());

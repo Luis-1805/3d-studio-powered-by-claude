@@ -101,7 +101,7 @@ impl Ansicht {
     /// Raster wie in Bambu Studio: alle 10 mm, jede fünfte Linie kräftiger, am abgerundeten Rand gekürzt
     fn platte(&self, p: &Bett) -> Platte {
         let form = self.formen.get(&(p.b as i32, p.t as i32)).cloned().flatten(); let r = form.as_ref().map_or(0.0, |f| f.ecke); let rein = |i: f32, n: f32| { let d = i.min(n - i).max(0.0); if d < r { r - (r * r - (r - d) * (r - d)).sqrt() } else { 0.0 } };
-        let (mut fein, mut grob) = (vec![], vec![]); let mut i = 10; while (i as f32) < p.b - 0.01 { let (x, e) = (i as f32, rein(i as f32, p.b)); (if i % 50 > 0 { &mut fein } else { &mut grob }).extend([[x, e, 0.0], [x, p.t - e, 0.0]]); i += 10 } i = 10; while (i as f32) < p.t - 0.01 { let (y, e) = (i as f32, rein(i as f32, p.t)); (if i % 50 > 0 { &mut fein } else { &mut grob }).extend([[e, y, 0.0], [p.b - e, y, 0.0]]); i += 10 }
+        let sp = if p.b > 2000.0 { 10 * 10i32.pow((p.b / 2000.0).log10().ceil().max(1.0) as u32) } else { 10 }; let (mut fein, mut grob) = (vec![], vec![]); let mut i = sp; while (i as f32) < p.b - 0.01 { let (x, e) = (i as f32, rein(i as f32, p.b)); (if i % (5 * sp) > 0 { &mut fein } else { &mut grob }).extend([[x, e, 0.0], [x, p.t - e, 0.0]]); i += sp } i = sp; while (i as f32) < p.t - 0.01 { let (y, e) = (i as f32, rein(i as f32, p.t)); (if i % (5 * sp) > 0 { &mut fein } else { &mut grob }).extend([[e, y, 0.0], [p.b - e, y, 0.0]]); i += sp }
         let mut sperre = vec![]; if let Some([b, t]) = p.zu { let mut u = vec![[b, 0.0, 0.003], [b, t, 0.003], [0.0, t, 0.003]]; let n = 8; for i in 0..=n { let w = std::f32::consts::PI * (1.0 + 0.5 * i as f32 / n as f32); u.push([r + r * w.cos(), r + r * w.sin(), 0.003]) } for i in 1..u.len() - 1 { sperre.extend([u[0], u[i], u[i + 1]]) } }
         let (flaeche, fnr, schrift) = match form { Some(f) => (f.flaeche, u64::MAX - (p.b as u64 * 10000 + p.t as u64), f.schrift), None => { let e = |x: f32, y: f32| [x * p.b, y * p.t, 0.0, 0.0, 0.0, 1.0]; (Arc::new(vec![e(0.0, 0.0), e(1.0, 0.0), e(1.0, 1.0), e(0.0, 0.0), e(1.0, 1.0), e(0.0, 1.0)]), u64::MAX / 2 - (p.b as u64 * 10000 + p.t as u64), vec![]) } };
         Platte { ort: vec3(p.x, p.y, p.z - 0.03), flaeche, fnr, fein, grob, sperre, schrift }
@@ -118,6 +118,11 @@ impl Ansicht {
     pub fn bild(&self, gl: &glow::Context) -> Option<Vec<u8>> {
         let mut k = Ansicht { koerper: self.koerper.clone(), ..Default::default() }; k.passend(Some(vec3(1.0, -1.4, 0.9)), 4.0 / 3.0); let mut z = self.zeichner.lock().unwrap(); if z.is_none() { *z = Zeichner::neu(gl).map_err(|e| eprintln!("{e}")).ok() }
         let b = z.as_mut()?.bild(gl, &k.szene(4.0 / 3.0, true), 480, 360)?; let mut aus = std::io::Cursor::new(vec![]); b.write_to(&mut aus, image::ImageFormat::Png).ok()?; Some(aus.into_inner())
+    }
+    /// Bild der jetzigen Ansicht mit derselben Blickrichtung, ohne Platte und Markierungen
+    pub fn foto(&self, gl: &glow::Context, b: i32, h: i32) -> Option<Vec<u8>> {
+        let k = Ansicht { koerper: self.koerper.clone(), ziel: self.ziel, auge: self.auge, parallel: self.parallel, schnitt: self.schnitt, ..Default::default() }; let mut z = self.zeichner.lock().unwrap(); if z.is_none() { *z = Zeichner::neu(gl).map_err(|e| eprintln!("{e}")).ok() }
+        let b = z.as_mut()?.bild(gl, &k.szene(b as f32 / h as f32, true), b, h)?; let mut aus = std::io::Cursor::new(vec![]); b.write_to(&mut aus, image::ImageFormat::Png).ok()?; Some(aus.into_inner())
     }
     /// Zeichnen und Kamera bedienen: links drehen, rechts oder mit Umschalt schieben, Rad zoomt
     pub fn zeig(&mut self, ui: &mut Ui, auswahl: bool, gesperrt: bool) -> (Response, Geschehen) {

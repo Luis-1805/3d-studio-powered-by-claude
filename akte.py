@@ -45,6 +45,9 @@ def setze(d, q):
         if "mw" in q: i["mw"] = q["mw"]
         if "duese" in q: i["duese"] = {"mm": str(q["duese"]["mm"]), "fluss": "high" if q["duese"].get("fluss") == "high" else "standard"} if q["duese"] else None
         if "skripte" in q: i["skripte"] = q["skripte"] is True
+        if "zweck" in q: i["zweck"] = "modell" if q["zweck"] == "modell" else "druck"     # modell: nicht zum Drucken gedacht
+        for k in ("vorlage", "druckversion"):                                              # Modell und seine Druckversion kennen einander
+            if k in q: i[k] = q[k]
         _schreib(os.path.join(d, "info.json"), i); return i
 
 def eintrag(d, q, pruefe=lambda p: p):

@@ -2,7 +2,7 @@
 import base64, json, os, queue, subprocess, sys, tempfile, threading, time
 H = os.path.dirname(os.path.abspath(__file__)); D = tempfile.mkdtemp(); K = tempfile.mkdtemp()
 
-srv = subprocess.Popen([sys.executable, os.path.join(H, "..", "dienst.py"), "--daten", D], env={**os.environ, "STUDIO_KORB_TEST": K, "STUDIO_TEST": "1", "STUDIO_CLAUDE_TEST": os.path.join(H, "claude_attrappe.py")}, stdin=subprocess.PIPE, stdout=subprocess.PIPE); ok = 0; schlecht = []
+srv = subprocess.Popen([sys.executable, os.path.join(H, "..", "dienst.py"), "--daten", D], env={**os.environ, "STUDIO_KORB_TEST": K, "STUDIO_TEST": "1", "STUDIO_BAMBU_KONF": os.path.join(K, "bambu.conf"), "STUDIO_CLAUDE_TEST": os.path.join(H, "claude_attrappe.py")}, stdin=subprocess.PIPE, stdout=subprocess.PIPE); ok = 0; schlecht = []
 def soll(n, w):
     global ok
     if w: ok += 1
@@ -240,6 +240,21 @@ try:
     soll(f"Projektliste {tx(r[0])[:200]}", "Skript-Projekt" in tx(r[0]) and P in tx(r[0]) and '"Ziel"' not in tx(r[0])); soll(f"Fremdes lesen {[tx(x)[:90] for x in r[1:4]]}", '"schritte"' in tx(r[1]) and "bau.py" in tx(r[2]) and "teil.stl" in tx(r[2]) and "Manifold.cube" in tx(r[3])); soll("Fremdes ansehen", len(r[4]["content"][0].get("data", "")) > 3000); soll("Fremdzugriff begrenzt", all(r[n].get("isError") for n in (5, 6, 7, 10)))
     kz = ruf("/api/bauen", {"id": nz, "doc": ruf("/api/laden", {"id": nz})[1]["doc"]})[1]["koerper"]; mz = sorted(tuple(round(k["rahmen"][n + 3] - k["rahmen"][n]) for n in range(3)) for k in kz); soll(f"Übernommen {tx(r[8])[:150]} {tx(r[9])[:150]} {mz}", mz == [(20, 20, 4), (50, 20, 5)]); soll("Quelle unverändert", len(ruf("/api/laden", {"id": P})[1]["doc"]["schritte"]) == 2)
     r = an("Skript", ("aus_projekt_uebernehmen", {"projekt": P, "teile": ["a"]}), code=True); soll(f"Ins Skript-Projekt {tx(r[0])}", "uebernommen/" in tx(r[0]) and os.listdir(os.path.join(D, "Skript", "quelle", "uebernommen"))[0].endswith(".step"))
+    # Modell ohne Druck, Druckversion und andere Formate
+    qa = {"id": "a1", "typ": "quader", "name": "Rumpf", "p": {"b": "40", "t": "20", "h": "10"}}; mo = ruf("/api/neu", {"name": "Schiff", "zweck": "modell"})[1]["id"]; ruf("/api/speichern", {"id": mo, "doc": {**ruf("/api/laden", {"id": mo})[1]["doc"], "schritte": [qa, {**qa, "id": "a2", "name": "Mast", "p": {"b": "2", "t": "2", "h": "30", "z": "10", "op": "neu"}}]}})
+    la = lambda i: ruf("/api/laden", {"id": i})[1]; soll("Zweck", la(mo)["zweck"] == "modell" and la(P)["zweck"] == "druck" and next(p for p in ruf("/api/bibliothek")[1]["projekte"] if p["id"] == mo)["zweck"] == "modell")
+    vor = la(mo)["doc"]; dv = ruf("/api/druckversion", {"id": mo, "faktor": 2, "koerper": ["a1", "a2"]})[1]["id"]; x = la(dv); bk = ruf("/api/bauen", {"id": dv, "doc": x["doc"]})[1]["koerper"]; ma = sorted(round(k["rahmen"][3] - k["rahmen"][0]) for k in bk)
+    soll(f"Druckversion {dv} {ma}", ma == [4, 80] and max(k["rahmen"][5] for k in bk) == 80 and (x["zweck"], x["vorlage"]) == ("druck", mo) and la(mo)["druckversion"] == dv and la(mo)["doc"] == vor and ruf("/api/druckversion", {"id": mo})[1]["id"] == dv)
+    d2 = ruf("/api/druckversion", {"id": mo, "faktor": 1, "koerper": [], "neu": True})[1]["id"]; soll("Neue Druckversion", d2 != dv and la(mo)["druckversion"] == d2)
+    nn = ruf("/api/umbenennen", {"id": mo, "name": "Segler"})[1]["id"]; soll(f"Verweise nach Umbenennen {nn}", la(d2)["vorlage"] == nn); ruf("/api/loeschen", {"id": d2}); soll("Druckversion weg", not la(nn).get("druckversion"))
+    Z = os.path.join(D, "Zielordner"); os.makedirs(Z); al = lambda a, **k: ruf("/api/speichern_als", {"art": a, "ziel": os.path.join(Z, "x y." + a), **k}); pk = dict(id=nn, doc=vor, koerper=[{"id": "a1", "farbe": "#C2473D"}, {"id": "a2", "farbe": "#3E8E7E"}]); r = {a: al(a, **pk) for a in ("stl", "3mf", "obj", "glb", "step")}; import trimesh
+    gr = lambda f: [round(float(v), 2) for v in sorted(trimesh.load(f).extents)]; soll(f"Formate {r}", all(x[0] == 200 and os.path.getsize(x[1]["pfad"]) > 500 for x in r.values()) and gr(r["stl"][1]["pfad"]) == gr(r["obj"][1]["pfad"]) == [20, 40, 40] and gr(r["glb"][1]["pfad"]) == [.02, .04, .04])
+    dz = ruf("/api/netz", {"pfad": r["3mf"][1]["pfad"]})[1]; soll(f"3MF mit Namen und Farben {[(t['name'], t['farbe']) for t in dz['teile']]}", [t["name"] for t in dz["teile"]] == ["Rumpf", "Mast"]); st_ = open(r["step"][1]["pfad"], encoding="utf-8", errors="replace").read(); soll("STEP mit Namen und Farben", "Rumpf" in st_ and "Mast" in st_ and "COLOUR_RGB" in st_)
+    w = {a: ruf("/api/speichern_als", {"pfad": r["3mf"][1]["pfad"], "art": a, "ziel": os.path.join(Z, "aus." + a)}) for a in ("stl", "obj", "glb", "3mf")}; soll(f"Datei umwandeln {w}", all(x[0] == 200 for x in w.values()) and gr(w["stl"][1]["pfad"]) == [20, 40, 40]); soll("STL wird kein STEP", ruf("/api/speichern_als", {"pfad": w["stl"][1]["pfad"], "art": "step", "ziel": os.path.join(Z, "n.step")})[0] == 400 and al("exe", **pk)[0] == 400)
+    # Filamente aus Bambu Studio auf diesem PC
+    json.dump({"presets": {"filaments": ["Bambu PLA Basic @BBL X2D 0.4 nozzle", "Bambu PETG HF @BBL X2D 0.4 nozzle"], "filament_colors": "#C12E1F,#000000"}, "access_code": "GEHEIM2"}, open(os.path.join(K, "bambu.conf"), "w"))
+    sp = ruf("/api/spulen", {"tu": "abgleich"})[1]; soll(f"Zuletzt in Bambu Studio {sp}", sp["quelle"] == "pc" and [(x["profil"], x["farbe"]) for x in sp["liste"]] == [("Bambu PLA Basic", "#C12E1F"), ("Bambu PETG HF", "#000000")] and "GEHEIM2" not in json.dumps(sp))
+    soll("Sprache der Webseite", st(web_sprache="en")[1]["web_sprache"] == "en" and st(web_sprache="unsinn")[1]["web_sprache"] == "en")
     # Skripte und Code ohne Nachfrage, nur nach Einstellung des Nutzers
     soll("Fragt zuerst", D0["freigabe"] == "fragen" and st(freigabe="unsinn")[1]["freigabe"] == "fragen"); st(freigabe="alle"); P = "Druckerwahl"; r = mcp(("projekt_aendern", {"notiz": "Code 2", "schritte": [q("c2", "code", code="teil = Box(4, 4, 4)")]})); soll(f"Code ohne Frage {r}", not r[0].get("isError")); st(freigabe="fragen")
     # Schutz

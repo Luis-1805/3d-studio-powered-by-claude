@@ -6,11 +6,11 @@ use serde_json::{json, Value};
 use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::{Child, ChildStdin, Command, Stdio}, sync::mpsc::{channel, Receiver}};
 pub const START: &str = "https://makerworld.com/";
 pub struct Lauf { kind: Child, ein: Option<ChildStdin>, aus: Receiver<Value> }
-#[derive(Default)] pub struct Markt { pub lauf: Option<Lauf>, pub lage: Option<[i32; 6]>, pub url: String, pub stand: (bool, bool, bool), pub infos: Vec<(String, Option<String>)>, /** Projekt, aus dem der Nutzer kam */ pub von: Option<(String, String, Option<String>)>, pub hwnd: isize, pub probe: Option<String>, pub test: bool, pub fehler: String, pub gestartet: u32 }
+#[derive(Default)] pub struct Markt { pub lauf: Option<Lauf>, pub lage: Option<[i32; 6]>, pub url: String, pub stand: (bool, bool, bool), pub infos: Vec<(String, Option<String>)>, /** de oder en: In dieser Sprache öffnet sich die Webseite */ pub sprache: String, /** Projekt, aus dem der Nutzer kam */ pub von: Option<(String, String, Option<String>)>, pub hwnd: isize, pub probe: Option<String>, pub test: bool, pub fehler: String, pub gestartet: u32 }
 impl Markt {
     fn programm() -> Option<PathBuf> { let p = std::env::var_os("STUDIO_MARKT").map(PathBuf::from).or_else(|| Some(std::env::current_exe().ok()?.parent()?.join("markt").join("markt.exe")))?; p.exists().then_some(p) }
     fn sende(&mut self, v: Value) { if let Some(e) = self.lauf.as_mut().and_then(|l| l.ein.as_mut()) { let _ = writeln!(e, "{v}").and_then(|_| e.flush()); } }
-    pub fn start(&self) -> String { self.probe.clone().unwrap_or(START.into()) }
+    pub fn start(&self) -> String { self.probe.clone().unwrap_or_else(|| in_sprache(START, &self.sprache)) }
     fn beginne(&mut self, ctx: &Context, l: [i32; 6]) {
         let Some(p) = Self::programm() else { return }; let profil = crate::eigen().join(if self.test { "chromium-test" } else { "chromium" }); let _ = std::fs::create_dir_all(&profil);
         let Ok(mut k) = Command::new(&p).current_dir(p.parent().unwrap()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { self.fehler = "Chromium lässt sich nicht starten.".into(); return };
@@ -18,7 +18,7 @@ impl Markt {
         let ein = k.stdin.take(); self.gestartet += 1; self.lauf = Some(Lauf { kind: k, ein, aus: rx }); if self.url.is_empty() { self.url = self.start() }
         self.sende(json!({"hwnd": self.hwnd, "x": l[0], "y": l[1], "b": l[2], "h": l[3], "url": self.url, "profil": profil, "probe": self.probe})); self.lage = Some(l);
     }
-    pub fn auf(&mut self, u: String) { self.url = u.clone(); self.sende(json!({"tu": "url", "url": u})) }
+    pub fn auf(&mut self, u: String) { let u = in_sprache(&u, &self.sprache); self.url = u.clone(); self.sende(json!({"tu": "url", "url": u})) }
     /// Ansicht wegnehmen, solange etwas darüber liegt oder ein anderer Bereich offen ist
     pub fn weg(&mut self) { if self.lage.take().is_some() { self.sende(json!({"tu": "weg"})); fokus(self.hwnd) } }
     /// Seite schließen und kurz warten, damit die Anmeldung gesichert wird
@@ -27,9 +27,20 @@ impl Markt {
 /// Tastatur zurück an die App: das Fenster von Chromium gehört einem anderen Programm
 fn fokus(h: isize) { #[link(name = "user32")] extern "system" { fn SetFocus(h: isize) -> isize; } if h != 0 { unsafe { SetFocus(h); } } }
 fn oeffne_programm(u: &str) { let _ = Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", u]).spawn(); }
+/// MakerWorld übersetzt Modelltexte in die Sprache, die in der Adresse steht
+fn in_sprache(u: &str, sprache: &str) -> String {
+    let h = "https://makerworld.com/"; let Some(r) = u.strip_prefix(h).filter(|_| !sprache.is_empty()) else { return u.into() }; let (a, rest) = r.split_once('/').unwrap_or((r, "")); let kurz = a.len() == 2 && a.bytes().all(|b| b.is_ascii_lowercase()) || a.len() == 5 && a.as_bytes()[2] == b'-'; format!("{h}{sprache}/{}", if kurz { rest } else { r })
+}
+#[cfg(test)] mod test { use super::*; #[test] fn sprache() { for (u, l, z) in [(START, "en", "https://makerworld.com/en/"), ("https://makerworld.com/de/models/1#profileId-2", "en", "https://makerworld.com/en/models/1#profileId-2"), ("https://makerworld.com/models/1", "de", "https://makerworld.com/de/models/1"), ("https://makerworld.com/zh-CN/x", "de", "https://makerworld.com/de/x"), ("http://127.0.0.1:1/de/", "en", "http://127.0.0.1:1/de/"), (START, "", START)] { assert_eq!(in_sprache(u, l), z) } } }
 impl Studio {
+    /// Sprache der eingebetteten Webseite
+    pub fn web_einstellung(&mut self, ui: &mut Ui) {
+        let alt = s(&self.bib, "web_sprache").to_owned(); let mut w = json!(if alt == "en" { "en" } else { "de" }); crate::werkstatt::feld(ui, "Webseite", |ui| if crate::werkstatt::auswahl(ui, "Webseite", &mut w, &[("de".into(), "Deutsch, englische Texte sind übersetzt".into()), ("en".into(), "Englisch, englische Texte bleiben im Original".into())]) { let v = w.clone(); self.api("einstellungen", json!({"web_sprache": w}), move |st, _| { st.markt.sprache = v.as_str().unwrap_or("").into(); st.bib["web_sprache"] = v; if !st.markt.url.is_empty() && st.markt.probe.is_none() { let u = st.markt.url.clone(); st.markt.auf(u) } }) });
+        stil::leise(ui, "MakerWorld übersetzt auf der eigenen Webseite alles in deren Sprache. Das lässt sich nur über die Sprache der Seite steuern.");
+    }
     /// Zu einer Modellseite: aus einem Projekt heraus merkt sich das Studio den Rückweg
     pub fn markt_auf(&mut self, link: String) {
+        self.markt.sprache = s(&self.bib, "web_sprache").into();
         self.verwerfen(move |st| st.sichere_dann(move |st| { let von = st.id.clone().map(|i| { let n = if st.ist_code() { s(&st.w.code, "name") } else { s(&st.doc, "name") }; let n = if n.is_empty() { i.clone() } else { n.to_owned() }; let d = Some(s(&st.datei, "pfad").to_owned()); (i, n, d) });
             if st.id.is_some() || st.datei.is_object() { st.schliesse_projekt() } 
             if !link.is_empty() { st.markt.auf(link) } st.markt.von = von; st.modus = Modus::Markt }))
