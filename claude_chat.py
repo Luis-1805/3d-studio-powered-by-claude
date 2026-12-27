@@ -178,7 +178,7 @@ def _titel(b):
 def _einmal(i, d, daten, art, l, text, kontext, bilder, modell, melden, sag, bloecke=()):
     v, ver = l["v"], l["v"]["verlauf"]; ort = os.path.join(os.path.dirname(d), "_cache", "claude"); os.makedirs(ort, exist_ok=True)
     sp = os.path.join(ort, re.sub(r"\W", "_", i) + ".md")
-    with open(sp, "w", encoding="utf-8") as f: f.write(anleitung(art, d))
+    with open(sp, "w", encoding="utf-8") as f: f.write(anleitung(art, d) + (orte.SPRACHE[0] == "en" and "\n\n" + open(os.path.join(HIER, "anleitung_englisch.md"), encoding="utf-8").read() or ""))
     py = os.path.join(os.path.dirname(sys.executable), "python.exe") if sys.executable.lower().endswith("pythonw.exe") else sys.executable
     mcp = json.dumps({"mcpServers": {"studio": {"command": py, "args": [os.path.join(HIER, "mcp_studio.py"), "--daten", daten, *(["--ablage"] if art == "ablage" else ["--projekt", i, *(["--code"] if art == "code" else [])])]}}})
     werk = {"code": "Read,Edit,Write,Glob,Grep,WebSearch,WebFetch", "ablage": ""}.get(art, "WebSearch,WebFetch")      # Dateiwerkzeuge gelten nur im Quellordner (--restricted, Arbeitsordner); Internet in allen Projekten

@@ -1,0 +1,462 @@
+[
+[
+"„{}“ hat Löcher im Netz und lässt sich nicht bearbeiten, nur ansehen. In Bambu Studio „Modell reparieren“ hilft oft",
+"“{}” has holes in its mesh and can only be viewed, not edited. “Fix model” in Bambu Studio often helps"
+],
+[
+"{} ist für diese Kanten zu groß oder die Ecke zu verwinkelt. Kleineres Maß oder weniger Kanten versuchen",
+"{} is too large for these edges, or the corner is too complex. Try a smaller size or fewer edges"
+],
+[
+"Dieses Druckprofil ist nicht für den {} vorgesehen. Es öffnet sich mit dem ursprünglichen Drucker",
+"This print profile is not intended for the {}. It opens with the original printer"
+],
+[
+"„{}“ kann Claude nicht lesen. Möglich sind Bilder, PDF, Textdateien und Modelle (STL, 3MF, STEP)",
+"Claude cannot read “{}”. Images, PDFs, text files and models (STL, 3MF, STEP) are possible"
+],
+[
+"Auf den {} umgestellt, das Original bleibt. Dein Druckbett ist kleiner, prüfe die Anordnung.",
+"Switched to the {}, the original is kept. Your print bed is smaller, so check the arrangement."
+],
+[
+"Für den {} mit {}-mm-Düse kennt Bambu Studio „{}“ nicht. Bitte links ein anderes Filament wählen",
+"Bambu Studio does not know “{2}” for the {0} with a {1} mm nozzle. Please choose a different filament on the left"
+],
+[
+"{} geht nur an exakten Körpern. Dieser Körper ist ein Netz (aus STL/3MF oder mit Gewinde)",
+"{} only works on exact bodies. This body is a mesh (from STL/3MF or with a thread)"
+],
+[
+"{} haften schlecht aneinander. Die Körper brauchen eine formschlüssige Verbindung",
+"{} stick to each other poorly. The bodies need an interlocking connection"
+],
+[
+"Das Umstellen auf den {} ging nicht. Bitte den Drucker in Bambu Studio wählen",
+"Switching to the {} didn't work. Please choose the printer in Bambu Studio"
+],
+[
+"GitHub antwortet mit Fehler {}. Das Studio versucht es später noch einmal",
+"GitHub responded with error {}. The studio will try again later"
+],
+[
+"Zu „{}“ fehlt die MakerWorld-Seite. Die Datei liegt im Download-Ordner",
+"The MakerWorld page for “{}” is missing. The file is in your Downloads folder"
+],
+[
+"In „{}“ ist kein Modell. Die Datei liegt im Download-Ordner",
+"“{}” contains no model. The file is in your Downloads folder"
+],
+[
+"„{}“ ist keine Modelldatei. Sie liegt im Download-Ordner",
+"“{}” is not a model file. It is in your Downloads folder"
+],
+[
+"Diese Ansicht stammt aus {} und wird hier nur angezeigt",
+"This view comes from {} and is only displayed here"
+],
+[
+"„{}“ ist mit {} × {} mm größer als das Druckbett ({} × {} mm)",
+"“{}” measures {} × {} mm, larger than the print bed ({} × {} mm)"
+],
+[
+"{}: In der Datei gibt es kein Teil mit diesem Namen",
+"{}: The file has no part with this name"
+],
+[
+"Das Teil ist größer als das Druckbett ({} × {} mm)",
+"The part is larger than the print bed ({} × {} mm)"
+],
+[
+"Version {} ist da, aber ohne prüfbaren Installer",
+"Version {} is here, but without a verifiable installer"
+],
+[
+"„{}“ ist mit {} mm zu hoch für den Drucker ({} mm)",
+"“{}” is {} mm tall, too tall for the printer ({} mm)"
+],
+[
+"Für {} gibt es kein Profil für diesen Drucker",
+"There is no profile for {} for this printer"
+],
+[
+"In dieser Vorschau ist nichts mehr zu sehen{}",
+"There is nothing left to see in this preview{}"
+],
+[
+"MakerWorld antwortet gerade nicht (Fehler {})",
+"MakerWorld is not responding right now (error {})"
+],
+[
+"Filament {} gibt es nicht. Vorhanden: 1 bis {}",
+"Filament {} does not exist. Available: 1 to {}"
+],
+[
+"Bei {} liegen keine {}, die nächste Mitte ist {}",
+"There are no {1} at {0}, the nearest center is {2}"
+],
+[
+"Den Schritt „{}“ gibt es nicht. Vorhanden: {}",
+"Step “{}” does not exist. Available: {}"
+],
+[
+"Auf den {} umgestellt, das Original bleibt.",
+"Switched to the {}, the original is kept."
+],
+[
+"Die 3MF-Datei ließ sich nicht erstellen: {}",
+"The 3MF file could not be created: {}"
+],
+[
+"Bambu Studio brauchte länger als {} Minuten",
+"Bambu Studio took longer than {} minutes"
+],
+[
+"„{}“ ist ein Netz, deshalb keine STEP-Datei",
+"“{}” is a mesh, so there is no STEP file"
+],
+[
+"{} fehlt, weil Netze nicht als STEP gehen",
+"{} is missing because meshes cannot be saved as STEP"
+],
+[
+"Bambu antwortet gerade nicht (Fehler {})",
+"Bambu is not responding right now (error {})"
+],
+[
+"„{}“ gibt es für diesen Drucker nicht",
+"“{}” is not available for this printer"
+],
+[
+"Eckradius {} ist zu groß für die Ecke",
+"Corner radius {} is too large for the corner"
+],
+[
+"Der CAD-Kern schafft das nicht ({}: {})",
+"The CAD core cannot do this ({}: {})"
+],
+[
+"„{}“ gibt es in diesem Projekt nicht",
+"“{}” does not exist in this project"
+],
+[
+"Eigene Fassung von „{}“, Grundlage: {}",
+"Own version of “{}”, based on: {}"
+],
+[
+"{}: Den Körper „{}“ gibt es nicht mehr",
+"{}: The body “{}” no longer exists"
+],
+[
+"Die gewählten {} gibt es nicht mehr",
+"The selected {} no longer exist"
+],
+[
+"Druckprofil „{}“ gibt es nicht mehr",
+"Print profile “{}” no longer exists"
+],
+[
+"Claude ließ sich nicht starten: {}",
+"Claude could not be started: {}"
+],
+[
+"Eckradius muss kleiner als {} sein",
+"Corner radius must be less than {}"
+],
+[
+"Claude wurde unerwartet beendet{}",
+"Claude ended unexpectedly{}"
+],
+[
+"„{}“ geht nicht als Parametername",
+"“{}” cannot be used as a parameter name"
+],
+[
+"Projekt angelegt mit {} Schritten",
+"Project created with {} steps"
+],
+[
+"Eine Vorschau „{}“ gibt es schon",
+"A preview “{}” already exists"
+],
+[
+"Für „{}“ gibt es kein Profil „{}“",
+"There is no profile “{1}” for “{0}”"
+],
+[
+"Druckprofil „{}“ wurde geändert",
+"Print profile “{}” was changed"
+],
+[
+"{} „{}“ gibt es nicht. Möglich: {}",
+"{} “{}” does not exist. Possible: {}"
+],
+[
+"Der CAD-Kern startet nicht: {}",
+"The CAD core does not start: {}"
+],
+[
+"Den Schritt „{}“ gibt es nicht",
+"Step “{}” does not exist"
+],
+[
+"Formel „{}“ verstehe ich nicht",
+"The formula “{}” is not understood"
+],
+[
+"Den Ordner „{}“ gibt es nicht",
+"The folder “{}” does not exist"
+],
+[
+"Formel „{}“ ergibt keine Zahl",
+"The formula “{}” does not give a number"
+],
+[
+"Datei „{}“ gibt es nicht mehr",
+"File “{}” no longer exists"
+],
+[
+"Die Version {} gibt es nicht",
+"Version {} does not exist"
+],
+[
+"Die Datei „{}“ gibt es nicht",
+"The file “{}” does not exist"
+],
+[
+"Parameter „{}“ gibt es nicht",
+"Parameter “{}” does not exist"
+],
+[
+"Formel „{}“ teilt durch null",
+"The formula “{}” divides by zero"
+],
+[
+"Kein Teil mit „{}“ im Namen",
+"No part with “{}” in its name"
+],
+[
+"Neues Druckprofil „{}“ von {}",
+"New print profile “{}” by {}"
+],
+[
+"Früheren Stand geladen: {}",
+"Loaded earlier state: {}"
+],
+[
+"Vorschau umbenannt in „{}“",
+"Preview renamed to “{}”"
+],
+[
+"„{}“ ist kein lesbares PDF",
+"“{}” is not a readable PDF"
+],
+[
+"„{}“ ist nicht wasserdicht",
+"“{}” is not watertight"
+],
+[
+"MakerWorld-Modell von {}.",
+"MakerWorld model by {}."
+],
+[
+"Filament {} gibt es nicht",
+"Filament {} does not exist"
+],
+[
+"Datei „{}“ wurde erneuert",
+"File “{}” was updated"
+],
+[
+"Von Hand geändert aus {}",
+"Changed by hand from {}"
+],
+[
+"Im Internet gesucht: {}",
+"Searched the internet: {}"
+],
+[
+"„{}“ gibt es nicht mehr",
+"“{}” no longer exists"
+],
+[
+"„{}“ gibt es für {} nicht",
+"“{}” is not available for {}"
+],
+[
+"Unerwarteter Fehler: {}",
+"Unexpected error: {}"
+],
+[
+"Bambu-Profil „{}“ fehlt",
+"Bambu profile “{}” is missing"
+],
+[
+"Vorschau „{}“ gelöscht",
+"Preview “{}” deleted"
+],
+[
+"Unbekannter Schritt {}",
+"Unknown step {}"
+],
+[
+"„{}“ ist unvollständig",
+"“{}” is incomplete"
+],
+[
+"{}: Die Datei „{}“ fehlt",
+"{}: The file “{}” is missing"
+],
+[
+"Parameter {} entfernt",
+"Parameter {} removed"
+],
+[
+"Webseite gelesen: {}",
+"Read web page: {}"
+],
+[
+"Übernommen aus „{}“",
+"Taken from “{}”"
+],
+[
+"Gleiche Form wie {}",
+"Same shape as {}"
+],
+[
+"„{}“ heißt jetzt „{}“",
+"“{}” is now called “{}”"
+],
+[
+"Unbekannte Form {}",
+"Unknown shape {}"
+],
+[
+"„{}“ eingeschaltet",
+"“{}” turned on"
+],
+[
+"„{}“ ausgeschaltet",
+"“{}” turned off"
+],
+[
+"Umbenannt in „{}“",
+"Renamed to “{}”"
+],
+[
+"„{}“ ist zu groß",
+"“{}” is too large"
+],
+[
+"Keine {} gewählt",
+"No {} selected"
+],
+[
+"Angabe fehlt: {}",
+"Missing value: {}"
+],
+[
+"„{}“ hinzugefügt",
+"“{}” added"
+],
+[
+"„{}“ geändert ({})",
+"“{}” changed ({})"
+],
+[
+"Geschrieben: {}",
+"Written: {}"
+],
+[
+"{} mit {}-mm-Düse{}",
+"{} with {} mm nozzle{}"
+],
+[
+"Datei fehlt: {}",
+"File missing: {}"
+],
+[
+"{} und {} weitere",
+"{} and {} more"
+],
+[
+"Parameter {} = {}",
+"Parameter {} = {}"
+],
+[
+"„{}“ verschoben",
+"“{}” moved"
+],
+[
+"Neue Datei „{}“",
+"New file “{}”"
+],
+[
+"Neuer Titel: {}",
+"New title: {}"
+],
+[
+"Neue Lizenz: {}",
+"New license: {}"
+],
+[
+"Kopie von „{}“",
+"Copy of “{}”"
+],
+[
+"Importiert: {}",
+"Imported: {}"
+],
+[
+"Gestartet: {}",
+"Started: {}"
+],
+[
+"Vorschau „{}“",
+"Preview “{}”"
+],
+[
+"Unbekannt: {}",
+"Unknown: {}"
+],
+[
+"„{}“ entfernt",
+"“{}” removed"
+],
+[
+"Geändert: {}",
+"Changed: {}"
+],
+[
+"Zurück zu {}",
+"Back to {}"
+],
+[
+"„{}“ gedreht",
+"“{}” rotated"
+],
+[
+"Gelesen: {}",
+"Read: {}"
+],
+[
+"„{}“: {} {} → {}",
+"“{}”: {} {} → {}"
+],
+[
+"Stand: {}",
+"State: {}"
+],
+[
+"{}, für {}",
+"{}, for {}"
+],
+[
+"{} Teile",
+"{} parts"
+],
+[
+"Teil {}",
+"Part {}"
+]
+]

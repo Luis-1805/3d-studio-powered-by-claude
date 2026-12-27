@@ -900,11 +900,12 @@ dependencies = [
 
 [[package]]
 name = "installer"
-version = "2.3.1"
+version = "2.4.0"
 dependencies = [
  "eframe",
  "lzma-rust2",
  "rfd",
+ "texte",
 ]
 
 [[package]]
@@ -2009,6 +2010,10 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "texte"
+version = "1.0.0"
 
 [[package]]
 name = "thiserror"

@@ -25,7 +25,8 @@ def schreib(p, d):
     with open(t, "wb") as f: f.write(d if isinstance(d, bytes) else json.dumps(d, ensure_ascii=False, indent=1).encode())
     versionen.ersetze(t, p)
 X2D = "Bambu Lab X2D 0.4 nozzle"
-def einst(): return {"ordner": [p for p in (os.path.join(HEIM, "Downloads"),) if os.path.isdir(p)], "favoriten": [], "material": "PETG", "rollen": [{"profil": druckdaten.STANDARD, "farbe": "#8A949E", "name": ""}], "drucker": X2D, "fluss": "standard", "freigabe": "fragen", "web_sprache": "de", **lies(EINST, {})}
+WEBSPRACHEN = ("auto", "de", "en", "fr", "it", "es", "zh")
+def einst(): return {"ordner": [p for p in (os.path.join(HEIM, "Downloads"),) if os.path.isdir(p)], "favoriten": [], "material": "PETG", "rollen": [{"profil": druckdaten.STANDARD, "farbe": "#8A949E", "name": ""}], "drucker": X2D, "fluss": "standard", "freigabe": "fragen", "web_sprache": "auto", **lies(EINST, {})}
 
 # ---------- Kernprozess ----------
 class Kern:
@@ -1187,7 +1188,7 @@ def a_oeffnen(q):
     else: subprocess.Popen(f'explorer /select,"{p}"')
     return {}
 def a_bild(q): schreib(vkey(modelldatei(q["pfad"])), base64.b64decode(q["png"].split(",")[-1])); return {}
-def a_drucker(q): return {"drucker": druckdaten.drucker(), "wahl": mein_drucker(q.get("id")), "bett": druckdaten.bett(einst()["drucker"]), "satz": drucker_satz(q.get("id")), **{k: einst().get(k) for k in ("freigabe", "web_sprache", "mw_sprache")}}
+def a_drucker(q): return {"drucker": druckdaten.drucker(), "wahl": mein_drucker(q.get("id")), "bett": druckdaten.bett(einst()["drucker"]), "satz": drucker_satz(q.get("id")), **{k: einst().get(k) for k in ("freigabe", "web_sprache", "mw_sprache", "mw_ziel", "mw_original", "mw_titel", "mw_text")}}
 def a_platte(q): return {"platte": druckdaten.platte(float(q["b"]), float(q["t"]), mein_drucker()["name"])}
 def drucker_satz(i=None): m, b = mein_drucker(i), druckdaten.bett(einst()["drucker"]); return f"Bambu Lab {m['name']}, Druckraum {b[0]:.0f} × {b[1]:.0f} × {b[2]:.0f} mm, {str(m['duese']).replace('.', ',')}-mm-Düse" + (" (High Flow)" if m["fluss"] == "high" else "")
 def a_einstellungen(q):
@@ -1200,12 +1201,15 @@ def a_einstellungen(q):
         if e["fluss"] not in druckdaten.arten(e["drucker"]): e["fluss"] = "standard"
         if "freigabe" in q: e["freigabe"] = "alle" if q["freigabe"] == "alle" else "fragen"
         if q.get("update") in ("auto", "melden", "aus"): e["update"] = q["update"]
+        if q.get("sprache") in ("de", "en"): orte.SPRACHE[0] = q["sprache"]       # gemerkt wird sie in der App (sprache.txt)
         if isinstance(q.get("selbst"), bool): e["selbst"] = q["selbst"]
-        if q.get("web_sprache") in ("de", "en"): e["web_sprache"] = q["web_sprache"]
+        if isinstance(q.get("export_weg"), dict): e["export_weg"] = {k: str(v) for k, v in q["export_weg"].items() if k in ("projekt", "datei", "modell", "modelldatei")}
+        if q.get("web_sprache") in WEBSPRACHEN: e["web_sprache"] = q["web_sprache"]
         if "rollen" in q: e["rollen"] = filamentliste(q["rollen"], e["drucker"])[:60] or e["rollen"][:1]
         for o in e["ordner"]:
             if not os.path.isdir(o): raise Fehler(f"Den Ordner „{o}“ gibt es nicht")
-        schreib(EINST, e); return e
+        schreib(EINST, e)
+        return e
 
 UPDATE = "melden"
 def a_update(q):

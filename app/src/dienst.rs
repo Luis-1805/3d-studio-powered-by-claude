@@ -1,4 +1,5 @@
 //! Leitung zum Python-Dienst (Projekte, CAD-Kern, Claude): je Zeile ein JSON über stdin/stdout, kein Netzwerk
+use texte::{f, t};
 use crate::Studio;
 use eframe::egui::Context;
 use serde_json::{json, Value};
@@ -21,8 +22,8 @@ fn python(heim: &Path) -> PathBuf {
 impl Dienst {
     pub fn starte(ctx: Context, daten: Option<&str>) -> Result<Self, String> {
         let h = heim(); let mut b = Command::new(python(&h));
-        b.arg("-u").arg(h.join("dienst.py")); if let Some(d) = daten { b.arg("--daten").arg(d); }
-        let mut kind = b.current_dir(&h).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| format!("Der Rechenteil startet nicht: {e}"))?;
+        b.env("STUDIO_SPRACHE", crate::sprache::kuerzel()).arg("-u").arg(h.join("dienst.py")); if let Some(d) = daten { b.arg("--daten").arg(d); }
+        let mut kind = b.current_dir(&h).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| f!("Der Rechenteil startet nicht: {e}"))?;
         let (tx, aus) = channel(); let raus = BufReader::with_capacity(1 << 20, kind.stdout.take().unwrap());
         std::thread::spawn(move || { for z in raus.lines().map_while(Result::ok) { if let Ok(v) = serde_json::from_str(&z) { if tx.send(v).is_err() { return } ctx.request_repaint(); } } ctx.request_repaint(); });
         Ok(Self { ein: kind.stdin.take(), kind: Some(kind), aus, wartet: HashMap::new(), nr: 0, tot: false })
@@ -42,11 +43,11 @@ impl Studio {
         loop {
             match self.d.aus.try_recv() {
                 Ok(mut v) => match v.get("nr").and_then(Value::as_u64) {
-                    Some(n) => if let Some(f) = self.d.wartet.remove(&n) { let a = match v.get_mut("gut") { Some(g) => Ok(g.take()), None => Err(v["fehler"].as_str().unwrap_or("Unbekannter Fehler").to_owned()) }; f(self, a) },
+                    Some(n) => if let Some(f) = self.d.wartet.remove(&n) { let a = match v.get_mut("gut") { Some(g) => { let mut g = g.take(); if crate::en() { crate::worte::antwort(&mut g, false) } Ok(g) }, None => Err(crate::worte::satz(v["fehler"].as_str().unwrap_or(t!("Unbekannter Fehler")))) }; f(self, a) },
                     None => self.ereignis(&v),
                 },
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
-                Err(_) => { if !self.d.tot { self.d.tot = true; for (_, f) in std::mem::take(&mut self.d.wartet) { f(self, Err("Der Rechenteil wurde beendet. Bitte 3D Studio neu starten".into())) } } return }
+                Err(_) => { if !self.d.tot { self.d.tot = true; for (_, f) in std::mem::take(&mut self.d.wartet) { f(self, Err(t!("Der Rechenteil wurde beendet. Bitte 3D Studio neu starten").into())) } } return }
             }
         }
     }

@@ -1,6 +1,7 @@
 //! Holt die Pakete aus dem GitHub-Release dieser Version. Ihre Prüfsummen stehen fest im Installer, deshalb ist es egal, woher eine Datei kommt: Was nicht passt, wird verworfen.
 //! Reihenfolge: schon geladen, neben dem Installer abgelegt (für PCs ohne Internet), GitHub. Abgebrochene Downloads gehen dort weiter, wo sie aufgehört haben.
 //! Für Tests: STUDIO_PAKETE_TEST=<Adresse> steht für GitHub.
+use texte::{f, t};
 use crate::{weit, EIGEN, VERSION};
 use std::{ffi::c_void, fs, io::{self, Read, Seek, SeekFrom, Write}, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}, ptr::{null, null_mut}, sync::{atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed}, Mutex}, thread, time::{Duration, Instant}};
 const REPO: &str = "Luis-1805/3d-studio-powered-by-claude";
@@ -17,7 +18,7 @@ pub fn lager() -> PathBuf { eigen().join("pakete") }
 #[link(name = "bcrypt.dll", kind = "raw-dylib", modifiers = "+verbatim")]
 extern "system" { fn BCryptCreateHash(a: usize, h: *mut isize, o: *const c_void, n: u32, s: *const c_void, m: u32, f: u32) -> i32; fn BCryptHashData(h: isize, d: *const u8, n: u32, f: u32) -> i32; fn BCryptFinishHash(h: isize, d: *mut u8, n: u32, f: u32) -> i32; fn BCryptDestroyHash(h: isize) -> i32; }
 fn summe(f: &mut fs::File) -> io::Result<String> {
-    f.seek(SeekFrom::Start(0))?; let (mut h, mut b, mut r) = (0, vec![0u8; 1 << 20], [0u8; 32]); const SHA256: usize = 0x41; let gut = |n: i32| if n == 0 { Ok(()) } else { Err(io::Error::other("Windows kann die Prüfsumme nicht berechnen")) };
+    f.seek(SeekFrom::Start(0))?; let (mut h, mut b, mut r) = (0, vec![0u8; 1 << 20], [0u8; 32]); const SHA256: usize = 0x41; let gut = |n: i32| if n == 0 { Ok(()) } else { Err(io::Error::other(t!("Windows kann die Prüfsumme nicht berechnen"))) };
     unsafe { gut(BCryptCreateHash(SHA256, &mut h, null(), 0, null(), 0, 0))?; let e = (|| { loop { let n = f.read(&mut b)?; if n == 0 { break } gut(BCryptHashData(h, b.as_ptr(), n as u32, 0))? } gut(BCryptFinishHash(h, r.as_mut_ptr(), 32, 0)) })(); BCryptDestroyHash(h); e?; }
     Ok(r.iter().map(|x| format!("{x:02x}")).collect())
 }
@@ -37,7 +38,7 @@ pub struct Antwort { r: Griff, _c: Griff, _s: Griff, pub code: u32 }
 fn fehler() -> io::Error { io::Error::last_os_error() }
 fn probe() -> Option<String> { std::env::var("STUDIO_PAKETE_TEST").ok().filter(|t| !t.is_empty()) }
 fn anfrage(url: &str, koepfe: &str) -> io::Result<Antwort> {
-    let (tls, rest) = if let Some(r) = url.strip_prefix("https://") { (true, r) } else if let Some(r) = url.strip_prefix("http://").filter(|_| probe().is_some()) { (false, r) } else { return Err(io::Error::other("Unsichere Weiterleitung beim Download")) };
+    let (tls, rest) = if let Some(r) = url.strip_prefix("https://") { (true, r) } else if let Some(r) = url.strip_prefix("http://").filter(|_| probe().is_some()) { (false, r) } else { return Err(io::Error::other(t!("Unsichere Weiterleitung beim Download"))) };
     let (wirt, pfad) = rest.split_at(rest.find('/').unwrap_or(rest.len())); let (wirt, port) = match wirt.split_once(':') { Some((w, p)) => (w, p.parse().map_err(io::Error::other)?), None => (wirt, if tls { 443 } else { 80 }) };
     unsafe {
         let s = Griff(WinHttpOpen(weit("3D-Studio").as_ptr(), 4, null(), null(), 0)); if s.0 == 0 { return Err(fehler()) } WinHttpSetTimeouts(s.0, 15000, 15000, 30000, 30000);
@@ -52,7 +53,7 @@ impl Antwort { fn ziel(&self) -> Option<String> { let mut b = vec![0u16; 8192]; 
 impl Read for Antwort { fn read(&mut self, b: &mut [u8]) -> io::Result<usize> { let mut n = 0; if unsafe { WinHttpReadData(self.r.0, b.as_mut_ptr(), b.len().min(1 << 20) as u32, &mut n) } == 0 { Err(fehler()) } else { Ok(n as usize) } } }
 /// GitHub leitet Downloads auf einen Speicher um. Dorthin darf der Schlüssel nicht mit, deshalb geht `geheim` nur an die erste Adresse
 fn hole(url: &str, koepfe: &str, geheim: &str) -> io::Result<Antwort> {
-    let mut u = url.to_owned(); for i in 0..6 { let a = anfrage(&u, &if i == 0 { format!("{koepfe}{geheim}") } else { koepfe.to_owned() })?; if !matches!(a.code, 301 | 302 | 303 | 307 | 308) { return Ok(a) } u = a.ziel().ok_or_else(|| io::Error::other("GitHub antwortet unerwartet"))? } Err(io::Error::other("Zu viele Weiterleitungen"))
+    let mut u = url.to_owned(); for i in 0..6 { let a = anfrage(&u, &if i == 0 { format!("{koepfe}{geheim}") } else { koepfe.to_owned() })?; if !matches!(a.code, 301 | 302 | 303 | 307 | 308) { return Ok(a) } u = a.ziel().ok_or_else(|| io::Error::other(t!("GitHub antwortet unerwartet")))? } Err(io::Error::other(t!("Zu viele Weiterleitungen")))
 }
 
 // ---------- Zugang zum Repo ----------
@@ -60,29 +61,29 @@ enum Quelle { Netz(String, String) }
 fn quelle(name: &str) -> Result<Quelle, String> { Ok(Quelle::Netz(format!("{}/{REPO}/releases/download/v{VERSION}/{name}", probe().unwrap_or("https://github.com".into())), String::new())) }
 
 // ---------- Laden ----------
-fn verbindung(e: io::Error) -> String { match e.raw_os_error() { Some(n) if (12001..12200).contains(&n) => format!("Es gibt keine Verbindung zu GitHub (Fehler {n}). Bist du mit dem Internet verbunden?"), _ => e.to_string() } }
+fn verbindung(e: io::Error) -> String { match e.raw_os_error() { Some(n) if (12001..12200).contains(&n) => f!("Es gibt keine Verbindung zu GitHub (Fehler {n}). Bist du mit dem Internet verbunden?"), _ => e.to_string() } }
 /// Ein Paket ins Lager holen. `Err((Text, noch einmal versuchen?))`
 fn eines(t: &Teil, f: &mut fs::File, gezaehlt: &mut u64) -> Result<(), (String, bool)> {
-    let platte = |e: io::Error| (format!("Das Paket ließ sich nicht speichern: {e}"), false); let netz = |e: io::Error| (verbindung(e), true);
+    let platte = |e: io::Error| (f!("Das Paket ließ sich nicht speichern: {e}"), false); let netz = |e: io::Error| (verbindung(e), true);
     let mut da = f.seek(SeekFrom::End(0)).map_err(platte)?; let mut r: Box<dyn Read> = match quelle(&t.name()).map_err(|e| (e, !ZUGANG.load(Relaxed)))? {
         Quelle::Netz(url, geheim) => {
             let mut a = hole(&url, &format!("Accept: application/octet-stream\r\n{}", if da > 0 && da < t.gepackt { format!("Range: bytes={da}-\r\n") } else { String::new() }), &geheim).map_err(netz)?;
-            match a.code { 206 if da > 0 => {} 200 => da = 0, 416 => { f.set_len(0).map_err(platte)?; return Err(("Der Download beginnt von vorn".into(), true)) } 404 => return Err((format!("Version {VERSION} gibt es auf GitHub nicht mehr. Bitte lade den neuesten Installer herunter."), false)), c => { let _ = a.read(&mut [0; 64]); return Err((format!("GitHub antwortet mit Fehler {c}. Bitte versuch es später noch einmal."), true)) } } Box::new(a)
+            match a.code { 206 if da > 0 => {} 200 => da = 0, 416 => { f.set_len(0).map_err(platte)?; return Err((t!("Der Download beginnt von vorn").into(), true)) } 404 => return Err((f!("Version {VERSION} gibt es auf GitHub nicht mehr. Bitte lade den neuesten Installer herunter."), false)), c => { let _ = a.read(&mut [0; 64]); return Err((f!("GitHub antwortet mit Fehler {c}. Bitte versuch es später noch einmal."), true)) } } Box::new(a)
         }
     };
     f.set_len(da).map_err(platte)?; f.seek(SeekFrom::Start(da)).map_err(platte)?; let mut stelle = |n: u64| { IST.fetch_add(n.wrapping_sub(*gezaehlt), Relaxed); *gezaehlt = n }; stelle(da); let mut b = vec![0u8; 1 << 18];
-    loop { let n = r.read(&mut b).map_err(netz)?; if n == 0 { break } da += n as u64; if da > t.gepackt { f.set_len(0).map_err(platte)?; stelle(0); return Err(("Der Download ist größer als angekündigt".into(), true)) } f.write_all(&b[..n]).map_err(platte)?; stelle(da) }
-    if da < t.gepackt { return Err(("Die Verbindung ist abgebrochen. Bitte versuch es noch einmal, es geht an derselben Stelle weiter.".into(), true)) } Ok(())
+    loop { let n = r.read(&mut b).map_err(netz)?; if n == 0 { break } da += n as u64; if da > t.gepackt { f.set_len(0).map_err(platte)?; stelle(0); return Err((t!("Der Download ist größer als angekündigt").into(), true)) } f.write_all(&b[..n]).map_err(platte)?; stelle(da) }
+    if da < t.gepackt { return Err((t!("Die Verbindung ist abgebrochen. Bitte versuch es noch einmal, es geht an derselben Stelle weiter.").into(), true)) } Ok(())
 }
 fn paket(t: &Teil, neben: &Path) -> Result<PathBuf, String> {
     let z = lager().join(t.name()); let voll = || { IST.fetch_add(t.gepackt, Relaxed); }; if stimmt(&z, t) { voll(); return Ok(z) } let n = neben.join(t.name()); if stimmt(&n, t) { voll(); return Ok(n) }
     let teil = lager().join(format!("{}.teil", t.name())); let seit = Instant::now(); let mut gezaehlt = 0u64;
     // Lädt gerade ein anderer Installer (oder das Studio) dasselbe Paket, wird darauf gewartet
-    let mut f = loop { match fs::OpenOptions::new().read(true).write(true).create(true).share_mode(4).open(&teil) { Ok(f) => break f, Err(e) if e.raw_os_error() == Some(32) && seit.elapsed() < Duration::from_secs(3600) => thread::sleep(Duration::from_millis(500)), Err(e) => return Err(format!("Das Paket ließ sich nicht speichern: {e}")) } if stimmt(&z, t) { voll(); return Ok(z) } };
+    let mut f = loop { match fs::OpenOptions::new().read(true).write(true).create(true).share_mode(4).open(&teil) { Ok(f) => break f, Err(e) if e.raw_os_error() == Some(32) && seit.elapsed() < Duration::from_secs(3600) => thread::sleep(Duration::from_millis(500)), Err(e) => return Err(f!("Das Paket ließ sich nicht speichern: {e}")) } if stimmt(&z, t) { voll(); return Ok(z) } };
     if stimmt(&z, t) { voll(); return Ok(z) }
     let mut letzter = String::new(); let mut da = 0; let mut i = 0; while i < 4 {
         match eines(t, &mut f, &mut gezaehlt) {
-            Ok(()) => { f.flush().map_err(|e| e.to_string())?; if summe(&mut f).is_ok_and(|s| s == t.summe) { let _ = fs::remove_file(&z); fs::rename(&teil, &z).map_err(|e| e.to_string())?; return Ok(z) } let _ = f.set_len(0); IST.fetch_sub(gezaehlt, Relaxed); gezaehlt = 0; letzter = "Der Download ist beschädigt und wurde verworfen. Bitte versuch es noch einmal.".into() }
+            Ok(()) => { f.flush().map_err(|e| e.to_string())?; if summe(&mut f).is_ok_and(|s| s == t.summe) { let _ = fs::remove_file(&z); fs::rename(&teil, &z).map_err(|e| e.to_string())?; return Ok(z) } let _ = f.set_len(0); IST.fetch_sub(gezaehlt, Relaxed); gezaehlt = 0; letzter = t!("Der Download ist beschädigt und wurde verworfen. Bitte versuch es noch einmal.").into() }
             Err((e, noch)) => { letzter = e; if !noch { break } }
         }
         if gezaehlt > da + (1 << 20) { i = 0 } da = gezaehlt; i += 1; if i < 4 { thread::sleep(Duration::from_secs(if probe().is_some() { 0 } else { 1 << i })) }        // solange es vorangeht, zählt ein Abbruch nicht als Fehlversuch
@@ -92,7 +93,7 @@ fn paket(t: &Teil, neben: &Path) -> Result<PathBuf, String> {
 /// Alle Pakete besorgen, vier gleichzeitig, das größte zuerst
 pub fn lade(teile: &[Teil], neben: &Path) -> Result<Vec<PathBuf>, String> {
     ZUGANG.store(false, Relaxed); IST.store(0, Relaxed); GESAMT.store(teile.iter().map(|t| t.gepackt).sum(), Relaxed); if teile.is_empty() { return Ok(vec![]) } LAEDT.store(true, Relaxed);
-    fs::create_dir_all(lager()).map_err(|e| format!("Der Zwischenspeicher ließ sich nicht anlegen: {e}"))?;
+    fs::create_dir_all(lager()).map_err(|e| f!("Der Zwischenspeicher ließ sich nicht anlegen: {e}"))?;
     // Reste anderer Versionen
     if let Ok(l) = fs::read_dir(lager()) { for d in l.flatten() { let n = d.file_name().to_string_lossy().into_owned(); if n.starts_with("paket-") && !teile.iter().any(|t| n.starts_with(&t.name())) { let _ = fs::remove_file(d.path()); } } }
     let mut reihe: Vec<usize> = (0..teile.len()).collect(); reihe.sort_by_key(|i| std::cmp::Reverse(teile[*i].gepackt)); let dran = AtomicUsize::new(0); let aus = Mutex::new(vec![PathBuf::new(); teile.len()]); let schief: Mutex<Option<String>> = Mutex::new(None);

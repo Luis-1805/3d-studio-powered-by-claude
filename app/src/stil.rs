@@ -63,7 +63,7 @@ pub enum Art { #[default] Normal, Haupt, Still, Weg }
 
 /// Knopf im Aussehen der bisherigen Oberfläche: Symbol und Text, 32 hoch, Radius 8
 #[derive(Clone, Copy, Default)]
-pub struct Knopf<'a> { pub sym: Option<&'a str>, pub text: &'a str, pub titel: &'a str, pub art: Art, pub an: bool, pub aus: bool, pub breit: Option<f32>, pub links: bool, pub hoch: f32, pub g: f32, pub zahl: Option<usize>, pub sym_akzent: bool, pub fett: bool, pub dahinter: bool }
+pub struct Knopf<'a> { pub sym: Option<&'a str>, pub text: &'a str, pub titel: &'a str, pub art: Art, pub an: bool, pub aus: bool, pub breit: Option<f32>, pub links: bool, pub hoch: f32, pub g: f32, pub zahl: Option<usize>, pub sym_akzent: bool, pub fett: bool, pub dahinter: bool, /** Hälfte eines geteilten Knopfs: false links, true rechts */ pub teil: Option<bool> }
 pub fn knopf<'a>(sym: impl Into<Option<&'a str>>, text: &'a str) -> Knopf<'a> { Knopf { sym: sym.into(), text, hoch: 32.0, g: 14.0, ..Default::default() } }
 pub fn nur<'a>(sym: &'a str, titel: &'a str) -> Knopf<'a> { Knopf { titel, art: Art::Still, breit: Some(32.0), ..knopf(sym, "") } }
 impl<'a> Knopf<'a> {
@@ -79,7 +79,10 @@ impl<'a> Knopf<'a> {
     pub fn zahl(mut self, n: usize) -> Self { self.zahl = Some(n); self }
     pub fn claude(mut self) -> Self { self.sym_akzent = true; self }
     pub fn dahinter(mut self) -> Self { self.dahinter = true; self }
+    pub fn teil(mut self, rechts: bool) -> Self { self.teil = Some(rechts); self }
     pub fn fett(mut self) -> Self { self.fett = true; self }
+    /// Breite eines Knopfs mit Symbol und Text, bevor er gezeigt wird
+    pub fn misst(&self, ui: &Ui) -> f32 { let s = if self.art == Art::Haupt || self.fett { dick(self.g) } else { normal(self.g) }; ui.painter().layout_no_wrap(self.text.to_owned(), s, Color32::WHITE).size().x + 22.0 + if self.sym.is_some() { 24.0 } else { 0.0 } }
     pub fn zeig(self, ui: &mut Ui) -> Response {
         let f = farben(ui.ctx());
         let schrift = if self.art == Art::Haupt || self.fett { dick(self.g) } else { normal(self.g) };
@@ -103,7 +106,8 @@ impl<'a> Knopf<'a> {
             let r2 = if antwort.is_pointer_button_down_on() { r.translate(vec2(0.0, 1.0)) } else { r };
             let p = if self.aus { ui.painter().clone().with_clip_rect(ui.clip_rect()) } else { ui.painter().clone() };
             let mut p = p; if self.aus { p.set_opacity(0.4) }
-            p.rect(r2.shrink(0.5), 8.0, grund, Stroke::new(1.0, kante), StrokeKind::Middle);
+            // Hälften eines geteilten Knopfs malen nur den Schimmer unter der Maus, Grund und Rand kommen vom Ganzen
+            if let Some(rechts) = self.teil { if ueber { let e = if rechts { CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 } } else { CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 } }; p.rect_filled(r, e, farbe.gamma_multiply(0.13)); } } else { p.rect(r2.shrink(0.5), 8.0, grund, Stroke::new(1.0, kante), StrokeKind::Middle); }
             if antwort.has_focus() { p.rect_stroke(r2.expand(1.0), 9.0, Stroke::new(2.0, f.akzent), StrokeKind::Outside); }
             let inhalt = sb + luecke + gal.size().x;
             let mut x = if self.links || self.zahl.is_some() { r2.left() + rand } else { r2.center().x - inhalt / 2.0 };

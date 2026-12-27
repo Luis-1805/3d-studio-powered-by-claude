@@ -30,7 +30,7 @@ class S(http.server.BaseHTTPRequestHandler):
                 except OSError: return
         if halb: s.close_connection = True
 srv = http.server.ThreadingHTTPServer(("", 0), S); threading.Thread(target=srv.serve_forever, daemon=True).start()
-e = {**os.environ, "LOCALAPPDATA": LA, "STUDIO_PROBE": PR, "STUDIO_PAKETE_TEST": f"http://127.0.0.1:{srv.server_port}"}; e.pop("STUDIO_GH_TEST", None)
+e = {**os.environ, "LOCALAPPDATA": LA, "STUDIO_SPRACHE": "de", "STUDIO_ABSEITS": "1", "STUDIO_PROBE": PR, "STUDIO_PAKETE_TEST": f"http://127.0.0.1:{srv.server_port}"}; e.pop("STUDIO_GH_TEST", None)
 def lauf(*a, **k): D["log"].clear(); t = time.time(); r = subprocess.run([ich, *a, "/D=" + ZIEL], env={**e, **k}, capture_output=True, timeout=600); return r.returncode, r.stdout.decode("utf-8", "replace").split(), r.stderr.decode("utf-8", "replace").strip(), round(time.time() - t, 1)
 geholt = lambda: {p.split("/")[-1] for p, _, _ in D["log"] if p.startswith("/speicher/")}
 def pruefe_inhalt(was):

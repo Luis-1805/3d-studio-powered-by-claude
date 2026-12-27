@@ -1,4 +1,5 @@
 //! Dialoge, Rückfragen und kurze Meldungen
+use texte::t;
 use crate::{stil::{self, farben, knopf}, Studio};
 use eframe::egui::*;
 use std::time::{Duration, Instant};
@@ -9,12 +10,12 @@ pub enum Fuss { Nichts, Ja, Zu }
 /// Fußzeile: rechts der Hauptknopf, daneben Abbrechen
 pub fn fuss(ui: &mut Ui, ja: Option<(&str, bool, bool)>) -> Fuss {
     ui.add_space(8.0); let mut r = Fuss::Nichts;
-    ui.with_layout(Layout::right_to_left(Align::Min), |ui| { if knopf(None, if ja.is_some() { "Abbrechen" } else { "Schließen" }).zeig(ui).clicked() { r = Fuss::Zu } if let Some((t, rot, aus)) = ja { let k = knopf(None, t).aus(aus); if (if rot { k.weg() } else { k.haupt() }).zeig(ui).clicked() { r = Fuss::Ja } } });
+    ui.with_layout(Layout::right_to_left(Align::Min), |ui| { if knopf(None, if ja.is_some() { t!("Abbrechen") } else { t!("Schließen") }).zeig(ui).clicked() { r = Fuss::Zu } if let Some((t, rot, aus)) = ja { let k = knopf(None, t).aus(aus); if (if rot { k.weg() } else { k.haupt() }).zeig(ui).clicked() { r = Fuss::Ja } } });
     r
 }
 impl Studio {
-    pub fn melde(&mut self, t: impl Into<String>) { self.meldungen.push(Meldung { text: t.into(), rot: false, bis: Instant::now() + Duration::from_millis(3500) }) }
-    pub fn fehler(&mut self, t: impl Into<String>) { self.meldungen.push(Meldung { text: t.into(), rot: true, bis: Instant::now() + Duration::from_secs(8) }) }
+    pub fn melde(&mut self, t: impl Into<String>) { self.meldungen.push(Meldung { text: crate::worte::satz(&t.into()), rot: false, bis: Instant::now() + Duration::from_millis(3500) }) }
+    pub fn fehler(&mut self, t: impl Into<String>) { self.meldungen.push(Meldung { text: crate::worte::satz(&t.into()), rot: true, bis: Instant::now() + Duration::from_secs(8) }) }
     pub fn dialog(&mut self, titel: impl Into<String>, breit: f32, inhalt: impl FnMut(&mut Studio, &mut Ui) -> bool + 'static) { static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0); self.dialoge.push(Dialog { titel: titel.into(), breit, inhalt: Box::new(inhalt), nr: N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }) }
     pub fn frage(&mut self, titel: impl Into<String>, text: impl Into<String>, ja: &'static str, rot: bool, f: impl FnOnce(&mut Studio) + 'static) {
         let (t, mut f) = (text.into(), Some(f)); self.dialog(titel, 640.0, move |s, ui| { stil::text(ui, &t, stil::normal(14.0), farben(ui.ctx()).tinte); match fuss(ui, Some((ja, rot, false))) { Fuss::Ja => { if let Some(f) = f.take() { f(s) } true } Fuss::Zu => true, Fuss::Nichts => false } })

@@ -1,4 +1,5 @@
 //! Reiter „Vorschauen“: der fertige Aufbau mit allem, was dazugehört, auch mit Dingen, die nicht gedruckt werden
+use texte::{f, t};
 use crate::{ansicht::{koerper_aus, Ansicht}, bilder, liste, s, stil::{self, farben, knopf, nur}, symbole as sy, testzugang, werkstatt::{block, zeile, Reiter}, z, Studio};
 use eframe::egui::*;
 use serde_json::{json, Value};
@@ -8,7 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 #[derive(Default)] pub struct Vor { pub an: bool, geladen: bool, liste: Vec<Value>, id: String, info: Value, a: Option<Ansicht>, aus: BTreeSet<u64>, laedt: bool, fehler: String, rev: Value, soll: String }
 fn richtung(b: &str) -> [f32; 3] { match b { "vorne" => [0.0, -1.0, 1e-4], "hinten" => [0.0, 1.0, 1e-4], "links" => [-1.0, 0.0, 1e-4], "rechts" => [1.0, 0.0, 1e-4], "oben" => [0.0, -1e-4, 1.0], "unten" => [0.0, -1e-4, -1.0], _ => [1.0, -1.4, 0.9] } }
 /// Zusammenfassung eines Eintrags: „4 Teile, 1 Umgebung“
-fn umfang(v: &Value) -> String { let n = liste(v, "teile").len(); let u = z(v, "fremd") as usize; format!("{n} {}{}", if n == 1 { "Teil" } else { "Teile" }, match u { 0 => String::new(), u if u == n => ", nur Umgebung".into(), u => format!(", {u} Umgebung") }) }
+fn umfang(v: &Value) -> String { let n = liste(v, "teile").len(); let u = z(v, "fremd") as usize; format!("{n} {}{}", if n == 1 { t!("Teil") } else { t!("Teile") }, match u { 0 => String::new(), u if u == n => t!(", nur Umgebung").into(), u => f!(", {u} Umgebung") }) }
 
 impl Studio {
     /// Gibt es den Reiter gerade?
@@ -18,8 +19,8 @@ impl Studio {
     /// Ansicht des Modells und der Vorschau vertauschen. Immer paarweise um das Zeichnen herum aufrufen
     pub fn vor_tausch(&mut self) { if let Some(a) = &mut self.w.vor.a { std::mem::swap(a, &mut self.a) } }
     pub fn vor_reiter(&mut self, ui: &mut Ui) {
-        if !self.vor_moeglich() { return } if !self.w.vor.geladen { self.vor_lade(String::new()) } let an = self.w.vor.an; let n = self.w.vor.liste.len(); let t = if n > 0 { format!("Vorschauen ({n})") } else { "Vorschauen".into() };
-        block(ui, |ui| ui.horizontal(|ui| { ui.spacing_mut().item_spacing.x = 2.0; let b = ui.available_width(); if knopf(None, "Modell").an(!an).breit(b * 0.4).zeig(ui).clicked() { self.vor_schalte(false) } if knopf(None, &t).an(an).breit(ui.available_width()).titel("Das Teil zusammengebaut und mit seiner Umgebung ansehen").zeig(ui).clicked() { self.vor_schalte(true) } }));
+        if !self.vor_moeglich() { return } if !self.w.vor.geladen { self.vor_lade(String::new()) } let an = self.w.vor.an; let n = self.w.vor.liste.len(); let t = if n > 0 { f!("Vorschauen ({n})") } else { t!("Vorschauen").into() };
+        block(ui, |ui| ui.horizontal(|ui| { ui.spacing_mut().item_spacing.x = 2.0; let b = ui.available_width(); if knopf(None, t!("Modell")).an(!an).breit(b * 0.4).zeig(ui).clicked() { self.vor_schalte(false) } if knopf(None, &t).an(an).breit(ui.available_width()).titel(t!("Das Teil zusammengebaut und mit seiner Umgebung ansehen")).zeig(ui).clicked() { self.vor_schalte(true) } }));
     }
     pub fn vor_schalte(&mut self, an: bool) { self.w.vor.an = an; if an && self.w.vor.id.is_empty() { if let Some(i) = self.w.vor.liste.first().map(|v| s(v, "id").to_owned()) { self.vor_zeig(&i) } } }
     /// Liste holen. `zeige`: Diese Vorschau danach öffnen
@@ -45,18 +46,18 @@ impl Studio {
     pub fn vor_neu(&mut self) { if self.w.vor.an && !self.w.vor.id.is_empty() { let i = self.w.vor.id.clone(); self.vor_zeig(&i) } else { self.w.vor.id.clear(); self.w.vor.a = None } }
     pub fn vor_liste(&mut self, ui: &mut Ui) {
         let f = farben(ui.ctx()); let l = self.w.vor.liste.clone();
-        if l.is_empty() { block(ui, |ui| { stil::h2(ui, "Noch keine Vorschau"); stil::leise(ui, "Claude kann hier das fertige Teil zusammengebaut zeigen, auch mit Dingen, die nicht gedruckt werden: Gerät, Kabel, Schrauben oder Wand."); ui.add_space(4.0); if knopf(sy::CLAUDE, "Claude darum bitten").haupt().zeig(ui).clicked() { self.vor_bitte("Zeig mir eine Vorschau, wie das Teil eingebaut aussieht, mit allem, was drumherum wichtig ist.") } }); return }
+        if l.is_empty() { block(ui, |ui| { stil::h2(ui, t!("Noch keine Vorschau")); stil::leise(ui, t!("Claude kann hier das fertige Teil zusammengebaut zeigen, auch mit Dingen, die nicht gedruckt werden: Gerät, Kabel, Schrauben oder Wand.")); ui.add_space(4.0); if knopf(sy::CLAUDE, t!("Claude darum bitten")).haupt().zeig(ui).clicked() { self.vor_bitte(t!("Zeig mir eine Vorschau, wie das Teil eingebaut aussieht, mit allem, was drumherum wichtig ist.")) } }); return }
         for (n, v) in l.iter().enumerate() {
-            let id = s(v, "id").to_owned(); if n == 0 || (v["fund"].is_string() && !l[n - 1]["fund"].is_string()) { if v["fund"].is_string() { Frame::new().inner_margin(Margin { left: 10, right: 10, top: 10, bottom: 2 }).show(ui, |ui| { stil::h3(ui, "Aus den Projektdateien").on_hover_text("Diese Ansichten sind in Claude Code entstanden. Das Studio zeigt sie nur an.") }); } }
+            let id = s(v, "id").to_owned(); if n == 0 || (v["fund"].is_string() && !l[n - 1]["fund"].is_string()) { if v["fund"].is_string() { Frame::new().inner_margin(Margin { left: 10, right: 10, top: 10, bottom: 2 }).show(ui, |ui| { stil::h3(ui, t!("Aus den Projektdateien")).on_hover_text(t!("Diese Ansichten sind in Claude Code entstanden. Das Studio zeigt sie nur an.")) }); } }
             block(ui, |ui| { self.vor_zeile(ui, v); if self.w.vor.id == id { self.vor_teile(ui, &f) } });
         }
-        block(ui, |ui| if knopf(sy::PLUS, "Weitere von Claude").still().zeig(ui).clicked() { self.vor_bitte("Leg eine weitere Vorschau an: ") });
+        block(ui, |ui| if knopf(sy::PLUS, t!("Weitere von Claude")).still().zeig(ui).clicked() { self.vor_bitte(t!("Leg eine weitere Vorschau an: ")) });
     }
     fn vor_bitte(&mut self, t: &str) { self.reiter(Reiter::Claude); self.chat_vorgabe(t) }
     fn vor_zeile(&mut self, ui: &mut Ui, v: &Value) {
         let f = farben(ui.ctx()); let id = s(v, "id").to_owned(); let an = self.w.vor.id == id; let menue = Id::unique(("vm", &id)); let bild = s(v, "bild").to_owned(); let name = s(v, "name").to_owned();
         let r = zeile(ui, &name, an, 76.0, |ui| {
-            let k = nur(sy::MEHR, "Mehr").klein().zeig(ui); testzugang::merke(ui, &format!("Mehr zu {name}"), k.rect); Popup::menu(&k).id(menue).show(|ui| self.vor_menue(ui, v));
+            let k = nur(sy::MEHR, t!("Mehr")).klein().zeig(ui); testzugang::merke(ui, &f!("Mehr zu {name}"), k.rect); Popup::menu(&k).id(menue).show(|ui| self.vor_menue(ui, v));
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| { let (b, _) = ui.allocate_exact_size(vec2(72.0, 54.0), Sense::hover()); ui.painter().rect_filled(b, 6.0, f.buehne); match (!bild.is_empty()).then(|| self.bilder.datei(&bild)).flatten().flatten() { Some(t) => { bilder::passe(ui, &t, b); } None => sy::male(ui.painter(), sy::QUADER, Rect::from_center_size(b.center(), Vec2::splat(20.0)), f.leise) } ui.add_space(4.0);
                 let breit = ui.available_width(); let kurz = |t: &str, fo: FontId, c, n| { let mut j = text::LayoutJob::simple(t.to_owned(), fo, c, breit); j.wrap.max_rows = n; j.wrap.break_anywhere = false; ui.painter().layout_job(j) }; let a = kurz(&name, stil::dick(14.0), f.tinte, 2); let b = kurz(&umfang(v), stil::normal(12.0), f.leise, 2); let h = a.size().y + b.size().y + 2.0; let (r, _) = ui.allocate_exact_size(vec2(breit, h), Sense::hover()); let y = r.top() + a.size().y + 2.0; ui.painter().galley(r.min, a, f.tinte); ui.painter().galley(pos2(r.left(), y), b, f.leise); });
         });
@@ -64,22 +65,22 @@ impl Studio {
     }
     fn vor_menue(&mut self, ui: &mut Ui, v: &Value) {
         ui.spacing_mut().item_spacing.y = 0.0; let k = |ui: &mut Ui, i: &str, t: &str| { let r = knopf(i, t).still().links().breit(240.0).zeig(ui).clicked(); if r { ui.close() } r }; let (id, name) = (s(v, "id").to_owned(), s(v, "name").to_owned()); let pid = self.id.clone();
-        if k(ui, sy::CLAUDE, "Von Claude ändern lassen") { let t = format!("Ändere die Vorschau „{name}“: "); self.tu(move |st| st.vor_bitte(&t)) }
+        if k(ui, sy::CLAUDE, t!("Von Claude ändern lassen")) { let t = f!("Ändere die Vorschau „{name}“: "); self.tu(move |st| st.vor_bitte(&t)) }
         if v["fund"].is_string() { return }
-        if k(ui, sy::STIFT, "Umbenennen") { let (id, pid, name) = (id.clone(), pid.clone(), name.clone()); self.tu(move |st| st.eingabe("Vorschau umbenennen", &name, "Umbenennen", 80, move |st, n| st.api("vorschau_name", json!({"id": pid, "vorschau": id, "name": n}), |st, _| st.vor_lade(String::new())))) }
-        if k(ui, sy::WEG, "Löschen") { self.tu(move |st| st.frage("Vorschau löschen?", &format!("„{name}“ verschwindet aus der Liste. Am Modell ändert sich nichts, und in den früheren Versionen des Projekts bleibt sie erhalten."), "Löschen", true, move |st| st.api("vorschau_weg", json!({"id": pid, "vorschau": id}), |st, _| st.vor_lade(String::new())))) }
+        if k(ui, sy::STIFT, t!("Umbenennen")) { let (id, pid, name) = (id.clone(), pid.clone(), name.clone()); self.tu(move |st| st.eingabe(t!("Vorschau umbenennen"), &name, t!("Umbenennen"), 80, move |st, n| st.api("vorschau_name", json!({"id": pid, "vorschau": id, "name": n}), |st, _| st.vor_lade(String::new())))) }
+        if k(ui, sy::WEG, t!("Löschen")) { self.tu(move |st| st.frage(t!("Vorschau löschen?"), &f!("„{name}“ verschwindet aus der Liste. Am Modell ändert sich nichts, und in den früheren Versionen des Projekts bleibt sie erhalten."), t!("Löschen"), true, move |st| st.api("vorschau_weg", json!({"id": pid, "vorschau": id}), |st, _| st.vor_lade(String::new())))) }
     }
     /// Legende der offenen Vorschau, jede Zeile lässt sich ausblenden
     fn vor_teile(&mut self, ui: &mut Ui, f: &stil::Farben) {
-        let v = &self.w.vor; if !v.fehler.is_empty() { stil::text(ui, v.fehler.clone(), stil::normal(13.0), f.rot); return } if v.a.is_none() { stil::leise(ui, "Wird geladen …"); return }
+        let v = &self.w.vor; if !v.fehler.is_empty() { stil::text(ui, v.fehler.clone(), stil::normal(13.0), f.rot); return } if v.a.is_none() { stil::leise(ui, t!("Wird geladen …")); return }
         let mut teile: Vec<(u64, String, Color32, f32, bool)> = vec![]; for k in v.a.iter().flat_map(|a| &a.koerper) { let n = k.info["nr"].as_u64().unwrap_or(0); if !teile.iter().any(|t| t.0 == n) { teile.push((n, k.name.clone(), k.farbe, k.deckkraft, k.info["fremd"] == true)) } }
         let t = s(&v.info["vorschau"], "text").to_owned(); let hinweise: Vec<String> = liste(&v.info, "hinweise").iter().filter_map(|h| h.as_str().map(str::to_owned)).collect(); if !t.is_empty() { stil::text(ui, t, stil::normal(13.0), f.tinte); } for h in hinweise { stil::text(ui, h, stil::normal(12.5), f.gelb); }
         let mut aus = v.aus.clone(); let umg: Vec<u64> = teile.iter().filter(|t| t.4).map(|t| t.0).collect(); ui.spacing_mut().item_spacing.y = 0.0;
-        for (gruppe, fremd) in [("", false), ("Nicht Teil des Drucks", true)] {
+        for (gruppe, fremd) in [("", false), (t!("Nicht Teil des Drucks"), true)] {
             let l: Vec<_> = teile.iter().filter(|t| t.4 == fremd).collect(); if l.is_empty() { continue }
-            if fremd { ui.add_space(6.0); ui.horizontal(|ui| { stil::h3(ui, gruppe); stil::rechts(ui, |ui| { let weg = umg.iter().all(|n| aus.contains(n)); if nur(if weg { sy::ZU } else { sy::AUGE }, if weg { "Umgebung zeigen" } else { "Umgebung ausblenden" }).klein().zeig(ui).clicked() { for n in &umg { if weg { aus.remove(n); } else { aus.insert(*n); } } } }) }); }
+            if fremd { ui.add_space(6.0); ui.horizontal(|ui| { stil::h3(ui, gruppe); stil::rechts(ui, |ui| { let weg = umg.iter().all(|n| aus.contains(n)); if nur(if weg { sy::ZU } else { sy::AUGE }, if weg { t!("Umgebung zeigen") } else { t!("Umgebung ausblenden") }).klein().zeig(ui).clicked() { for n in &umg { if weg { aus.remove(n); } else { aus.insert(*n); } } } }) }); }
             for (n, name, farbe, dk, _) in l {
-                let zu = aus.contains(n); let r = zeile(ui, name, false, 28.0, |ui| { if nur(if zu { sy::ZU } else { sy::AUGE }, if zu { "Zeigen" } else { "Ausblenden" }).klein().zeig(ui).clicked() { if zu { aus.remove(n); } else { aus.insert(*n); } }
+                let zu = aus.contains(n); let r = zeile(ui, name, false, 28.0, |ui| { if nur(if zu { sy::ZU } else { sy::AUGE }, if zu { t!("Zeigen") } else { t!("Ausblenden") }).klein().zeig(ui).clicked() { if zu { aus.remove(n); } else { aus.insert(*n); } }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| { let (p, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover()); ui.painter().circle(p.center(), 6.0, farbe.gamma_multiply(dk.max(0.25)), Stroke::new(1.0, f.linie)); let t = RichText::new(name).font(stil::normal(13.0)).color(if zu { f.leise } else { f.tinte }); ui.add(Label::new(if zu { t.strikethrough() } else { t }).truncate()); }); }); r.on_hover_text(name);
             }
         }
@@ -89,12 +90,12 @@ impl Studio {
     pub fn vor_bedient(&mut self, ui: &Ui, r: Rect, g: crate::ansicht::Geschehen) {
         let f = farben(ui.ctx()); let v = &self.w.vor.info["vorschau"]; ui.painter().text(r.left_top() + vec2(12.0, 28.0), Align2::LEFT_TOP, s(v, "name"), stil::serifen(17.0), f.leise);
         if let Some((t, _, _)) = g.klick { self.a.wahl = t.into_iter().collect() } if let Some(p) = g.doppelt { let d = self.a.auge - self.a.ziel; self.a.ziel = p; self.a.auge = p + d }
-        if let Some(k) = self.a.wahl.first().and_then(|w| self.a.koerper.iter().find(|k| k.id == w.koerper)) { let m = k.rahmen.mass(); let t = format!("{}{}   {} × {} × {} mm", k.name, if k.info["fremd"] == true { " (nicht Teil des Drucks)" } else { "" }, crate::de(m.x as f64, 1), crate::de(m.y as f64, 1), crate::de(m.z as f64, 1)); self.a.schild(ui, pos2(r.center().x, r.bottom() - 10.0), &t) }
+        if let Some(k) = self.a.wahl.first().and_then(|w| self.a.koerper.iter().find(|k| k.id == w.koerper)) { let m = k.rahmen.mass(); let t = f!("{}{}   {} × {} × {} mm", k.name, if k.info["fremd"] == true { t!(" (nicht Teil des Drucks)") } else { "" }, crate::de(m.x as f64, 1), crate::de(m.y as f64, 1), crate::de(m.z as f64, 1)); self.a.schild(ui, pos2(r.center().x, r.bottom() - 10.0), &t) }
     }
     /// Was Claude im Chat über die offene Vorschau erfährt: (für den Nutzer, für Claude)
     pub fn vor_kontext(&self) -> Option<(String, String)> {
         if !self.vor_aktiv() { return None } let v = &self.w.vor.info["vorschau"]; let a = self.w.vor.a.as_ref()?; let w = a.wahl.first().and_then(|w| Some((w, a.koerper.iter().find(|k| k.id == w.koerper)?)));
-        Some((format!("Vorschau „{}“{}", s(v, "name"), w.map_or(String::new(), |(_, k)| format!(", „{}“", k.name))), format!("Der Nutzer sieht gerade die Vorschau „{}“ (id {}).{}", s(v, "name"), s(v, "id"), w.map_or(String::new(), |(w, k)| format!(" Angeklickt („hier“): Teil „{}“, Punkt [{:.1}, {:.1}, {:.1}] in der Vorschau", k.name, w.punkt.x, w.punkt.y, w.punkt.z)))))
+        Some((f!("Vorschau „{}“{}", s(v, "name"), w.map_or(String::new(), |(_, k)| format!(", „{}“", k.name))), format!("Der Nutzer sieht gerade die Vorschau „{}“ (id {}).{}", s(v, "name"), s(v, "id"), w.map_or(String::new(), |(w, k)| format!(" Angeklickt („hier“): Teil „{}“, Punkt [{:.1}, {:.1}, {:.1}] in der Vorschau", k.name, w.punkt.x, w.punkt.y, w.punkt.z)))))
     }
 }
 #[cfg(test)] mod test { use super::*; #[test] fn texte() { assert_eq!(umfang(&json!({"teile": ["a", "b"], "fremd": 1})), "2 Teile, 1 Umgebung"); assert_eq!(umfang(&json!({"teile": ["a"], "fremd": 0})), "1 Teil"); assert!(richtung("oben")[2] > 0.9) } }

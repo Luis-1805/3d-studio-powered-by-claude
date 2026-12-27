@@ -256,6 +256,8 @@ try:
     sp = ruf("/api/spulen", {"tu": "abgleich"})[1]; soll(f"Zuletzt in Bambu Studio {sp}", sp["quelle"] == "pc" and [(x["profil"], x["farbe"]) for x in sp["liste"]] == [("Bambu PLA Basic", "#C12E1F"), ("Bambu PETG HF", "#000000")] and "GEHEIM2" not in json.dumps(sp))
     soll("Selbst bauen", st(selbst=True)[1].get("selbst") is True and st(selbst="ja")[1]["selbst"] is True and st(selbst=False)[1]["selbst"] is False)
     soll("Sprache der Webseite", st(web_sprache="en")[1]["web_sprache"] == "en" and st(web_sprache="unsinn")[1]["web_sprache"] == "en")
+    w = {"projekt": "step", "datei": "bambu"}; soll("Letzter Exportweg", st(export_weg={**w, "fremd": "x"})[1]["export_weg"] == w and ruf("/api/bibliothek", {})[1]["export_weg"] == w)
+    en = lambda: [f.get("name") for f in ruf("/api/spulen", {"tu": "abgleich"})[1]["liste"]]; vor = st(sprache="unsinn")[0]; soll("Sprache umschalten", vor == 200 and st(sprache="en")[0] == 200 and len(en()) == 2 and st(sprache="de")[0] == 200)
     # Skripte und Code ohne Nachfrage, nur nach Einstellung des Nutzers
     soll("Fragt zuerst", D0["freigabe"] == "fragen" and st(freigabe="unsinn")[1]["freigabe"] == "fragen"); st(freigabe="alle"); P = "Druckerwahl"; r = mcp(("projekt_aendern", {"notiz": "Code 2", "schritte": [q("c2", "code", code="teil = Box(4, 4, 4)")]})); soll(f"Code ohne Frage {r}", not r[0].get("isError")); st(freigabe="fragen")
     # Schutz

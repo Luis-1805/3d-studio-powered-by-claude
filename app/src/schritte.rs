@@ -1,9 +1,10 @@
 //! Bauschritte: Namen, Symbole und Felder stehen in daten/schritte.json
+use texte::t;
 use serde_json::{json, Value};
 use std::sync::LazyLock;
 static DATEN: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(include_str!("../../daten/schritte.json")).unwrap());
 pub fn typ(t: &str) -> &'static Value { &DATEN["typ"][t] }
-pub fn name(t: &str) -> &'static str { typ(t)["n"].as_str().unwrap_or("Unbekannter Schritt") }
+pub fn name(t: &str) -> &'static str { typ(t)["n"].as_str().map_or(t!("Unbekannter Schritt"), crate::worte::wort) }
 pub fn symbol(t: &str) -> &'static str { typ(t)["i"].as_str().unwrap_or(crate::symbole::QUADER) }
 pub fn grund(t: &str) -> bool { DATEN["grund"].as_array().unwrap().iter().any(|g| g == t) }
 pub fn hat(t: &str, k: &str) -> bool { crate::liste(typ(t), "f").iter().any(|f| f["k"] == k) }

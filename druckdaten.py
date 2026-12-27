@@ -1,6 +1,7 @@
 """Druckzeit und Filamentverbrauch je Platte (Bambu Studio slict im Hintergrund, Ergebnis wird gemerkt) sowie Filamentprofile und -farben.
 Eingaben sind 3MF-Dateien; das Original wird nie verändert."""
 import base64, functools, glob, hashlib, json, math, os, re, shutil, subprocess, tempfile, threading, time, traceback, xml.etree.ElementTree as ET, zipfile
+import orte
 BAMBU = r"C:\Program Files\Bambu Studio\bambu-studio.exe"
 BBL = os.environ.get("BAMBU_PROFILE") or os.path.join(os.path.dirname(BAMBU), "resources", "profiles", "BBL")
 STANDARD = "Bambu PETG Basic"
@@ -111,13 +112,15 @@ def drucker():
 def standard(drucker):
     """Filament, mit dem ein leerer Platz beginnt: PETG Basic, sonst was der Drucker mitbringt."""
     K = katalog(drucker); v = [x.split(" @")[0] for x in maschine(drucker).get("default_filament_profile") or []]; return next((x for x in [STANDARD, *v, *K] if x in K), STANDARD)
-@functools.lru_cache(1)
 def farbnamen():
-    """{Kurzname des Profils: [{name, farbe}]} aus der Farbliste von Bambu Studio."""
+    """{Kurzname des Profils: [{name, farbe}]} aus der Farbliste von Bambu Studio, Namen in der Sprache der Oberfläche."""
+    return _farbnamen(orte.SPRACHE[0])
+@functools.lru_cache(2)
+def _farbnamen(sprache):
     r = {}
     try:
         for x in _roh("filament", "filaments_color_codes")["data"]:
-            if len(x["fila_color"]) == 1: r.setdefault("Bambu " + x["fila_type"], []).append({"name": x["fila_color_name"].get("de") or x["fila_color_name"].get("en", ""), "farbe": x["fila_color"][0][:7]})
+            if len(x["fila_color"]) == 1: r.setdefault("Bambu " + x["fila_type"], []).append({"name": x["fila_color_name"].get(sprache) or x["fila_color_name"].get("en", ""), "farbe": x["fila_color"][0][:7]})
     except (OSError, KeyError, ValueError): pass
     return r
 def zuordnen(drucker, name, marke="", art="", fid=""):

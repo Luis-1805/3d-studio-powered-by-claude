@@ -1,4 +1,5 @@
 //! Greifer im 3D-Bild: Pfeile zum Schieben (1 mm), Ringe zum Drehen (15°), dazu der halb durchsichtige Körper des gewählten Schritts
+use texte::f;
 use crate::{ansicht::Ansicht, messen, netz, stil::WAHL};
 use eframe::egui::*;
 use glam::{vec3, Mat3, Vec3};
@@ -39,6 +40,6 @@ pub fn bediene(a: &Ansicht, g: &mut Greifer, ui: &Ui, r: &Response, dreh: bool) 
         let t = Teil::Ebene(i); if zeigt(t) { let q = schirm(&g.ecken(i, l)); if q.len() == 4 { p.add(Shape::convex_polygon(q, farbe(t, i).gamma_multiply(0.45), Stroke::NONE)); } }
         let t = Teil::Achse(i); if zeigt(t) { if let (Some(o), Some(e)) = (a.auf_schirm(g.lage), a.auf_schirm(g.lage + RAUM[i] * l)) { let v = e - o; if v.length() > 8.0 { let u = v.normalized(); let q = vec2(-u.y, u.x); let c = farbe(t, i); p.line_segment([o, e - u * 8.0], Stroke::new(3.0, c)); p.add(Shape::convex_polygon(vec![e + u * 6.0, e - u * 9.0 + q * 6.0, e - u * 9.0 - q * 6.0], c, Stroke::NONE)); } } }
     } if let Some(o) = a.auf_schirm(g.lage) { p.circle_filled(o, 4.0, Color32::WHITE); } }
-    if let (Some(z), Some(m)) = (&g.zug, maus) { let d = g.lage - z.start; let t = match z.teil { Teil::Ring(_) => { let w = messen::aus_matrix(g.dreh); format!("{}° {}° {}°", crate::de(w[0], 1), crate::de(w[1], 1), crate::de(w[2], 1)) } _ => ["x", "y", "z"].iter().enumerate().filter(|(i, _)| d[*i].abs() > 1e-6).map(|(i, n)| format!("{n} {}{} mm", if d[i] > 0.0 { "+" } else { "" }, crate::de(d[i] as f64, 2))).collect::<Vec<_>>().join("  ") }; if !t.is_empty() { a.schild(ui, m - vec2(0.0, 18.0), &t) } }
+    if let (Some(z), Some(m)) = (&g.zug, maus) { let d = g.lage - z.start; let t = match z.teil { Teil::Ring(_) => { let w = messen::aus_matrix(g.dreh); format!("{}° {}° {}°", crate::de(w[0], 1), crate::de(w[1], 1), crate::de(w[2], 1)) } _ => ["x", "y", "z"].iter().enumerate().filter(|(i, _)| d[*i].abs() > 1e-6).map(|(i, n)| f!("{n} {}{} mm", if d[i] > 0.0 { "+" } else { "" }, crate::de(d[i] as f64, 2))).collect::<Vec<_>>().join("  ") }; if !t.is_empty() { a.schild(ui, m - vec2(0.0, 18.0), &t) } }
     fertig
 }

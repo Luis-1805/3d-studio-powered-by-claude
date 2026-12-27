@@ -11,7 +11,7 @@
 ![Preview of a pipe bracket mounted on a wall, with the pipe and screws shown for reference and the Claude chat on the right](docs/vorschau.png)
 
 > [!NOTE]
-> **The app's interface is currently in German only.**
+> **The app speaks English and German.** You can switch at any time under Settings → Language.
 > This is an unofficial project. It is not made, endorsed or supported by Anthropic, Bambu Lab or MakerWorld.
 
 ## How it works
@@ -52,9 +52,9 @@
 ## Installation
 
 1. [Download the setup file](https://github.com/Luis-1805/3d-studio-powered-by-claude/releases/latest/download/3D-Studio-Powered-by-Claude-Setup.exe) (about 4 MB) and open it.
-2. Click **Installieren** (Install). The installer downloads the rest, about 200 MB, from this repository. You don't need administrator rights.
+2. Click **Install**. The installer downloads the rest, about 200 MB, from this repository. You don't need administrator rights.
 
-The app tells you when a new version is available. You can switch to automatic updates under **Einstellungen → Updates** (Settings → Updates).
+The app tells you when a new version is available. You can switch to automatic updates under **Settings → Updates**.
 
 To uninstall, use Windows Settings → Apps. Your projects are kept.
 

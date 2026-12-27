@@ -1,4 +1,5 @@
 //! Messen von Fläche zu Fläche wie in Bambu Studio: Flächen erkennen (auch in Netzen), Abstand und Winkel
+use texte::{f, t};
 use crate::{ansicht::{Treffer, Was}, de, netz::*};
 use glam::{Mat3, Vec3};
 use std::{collections::{HashMap, HashSet}, hash::{BuildHasherDefault, Hasher}, sync::Arc};
@@ -48,7 +49,7 @@ fn naechste(a: &[Vec3], b: &[Vec3]) -> Option<(f32, Vec3, Vec3)> {
     for t in b.chunks_exact(3) { for p in a { merk(*p, naechster_punkt(*p, t)) } } for t in a.chunks_exact(3) { for p in b { merk(naechster_punkt(*p, t), *p) } }
     if n * m <= 60_000 { for s in a.chunks_exact(3) { for t in b.chunks_exact(3) { for x in 0..3 { for y in 0..3 { if let Some((p, q)) = kanten(s[x], s[(x + 1) % 3], t[y], t[(y + 1) % 3]) { merk(p, q) } } } } } } Some(best)
 }
-fn mm(x: f32) -> String { format!("{} mm", de(if x.abs() < 5e-4 { 0.0 } else { x as f64 }, 2)) }
+fn mm(x: f32) -> String { f!("{} mm", de(if x.abs() < 5e-4 { 0.0 } else { x as f64 }, 2)) }
 fn grad(x: f32) -> String { format!("{}°", de(x as f64, if (x - x.round()).abs() < 0.05 { 0 } else { 1 })) }
 /// Linie von a nach b, Hilfslinie (falls die Flächen nicht übereinander liegen) und Textzeilen
 #[derive(Default)] pub struct Mass { pub linie: Option<(Vec3, Vec3)>, pub hilf: Option<(Vec3, Vec3)>, pub t: Vec<String> }
@@ -56,25 +57,25 @@ pub fn vergleiche(a: &Flaeche, b: &Flaeche) -> Mass {
     let in_f = |p: Vec3, f: &Flaeche| f.p.chunks_exact(3).any(|t| naechster_punkt(p, t).distance(p) < 0.03); let winkel = |c: f32| c.abs().min(1.0).acos().to_degrees();
     match (&a.form, &b.form) {
         (Form::Rund { z: za, r: ra }, Form::Rund { z: zb, r: rb }) => {
-            let w = winkel(za.dot(*zb)); if w < 0.3 { let q = b.c + *za * (a.c - b.c).dot(*za); let d = a.c.distance(q); return Mass { linie: Some((a.c, q)), hilf: None, t: vec![format!("Achsabstand {}", mm(d)), format!("Ø {} und Ø {}{}", mm(2.0 * ra), mm(2.0 * rb), if d < 0.005 { " · gleiche Mitte" } else { "" })] } }
-            let n = naechste(&a.p, &b.p); let mut t = vec![format!("Achsen im Winkel von {}", grad(w))]; if let Some(n) = n { t.push(format!("kleinster Abstand {}", mm(n.0))) } Mass { linie: n.map(|n| (n.1, n.2)), hilf: None, t }
+            let w = winkel(za.dot(*zb)); if w < 0.3 { let q = b.c + *za * (a.c - b.c).dot(*za); let d = a.c.distance(q); return Mass { linie: Some((a.c, q)), hilf: None, t: vec![f!("Achsabstand {}", mm(d)), f!("Ø {} und Ø {}{}", mm(2.0 * ra), mm(2.0 * rb), if d < 0.005 { t!(" · gleiche Mitte") } else { "" })] } }
+            let n = naechste(&a.p, &b.p); let mut t = vec![f!("Achsen im Winkel von {}", grad(w))]; if let Some(n) = n { t.push(f!("kleinster Abstand {}", mm(n.0))) } Mass { linie: n.map(|n| (n.1, n.2)), hilf: None, t }
         }
         (Form::Rund { z, r }, Form::Eben { n, .. }) | (Form::Eben { n, .. }, Form::Rund { z, r }) => {
             let (ru, e) = if matches!(a.form, Form::Rund { .. }) { (a, b) } else { (b, a) }; let s = z.dot(*n).abs().min(1.0).asin().to_degrees();
-            if s < 0.3 { let h = (ru.c - e.c).dot(*n); let q = ru.c - *n * h; return Mass { linie: Some((ru.c, q)), hilf: (!in_f(q, e)).then_some((q, e.punkt)), t: vec![format!("Mitte bis Fläche {}", mm(h.abs())), format!("Ø {} · Rand bis Fläche {}", mm(2.0 * r), mm((h.abs() - r).abs()))] } }
-            Mass { linie: Some((ru.c, e.punkt)), hilf: None, t: vec![if s > 89.7 { "Achse steht senkrecht auf der Fläche".into() } else { format!("Achse und Fläche im Winkel von {}", grad(s)) }, format!("Ø {}", mm(2.0 * r))] }
+            if s < 0.3 { let h = (ru.c - e.c).dot(*n); let q = ru.c - *n * h; return Mass { linie: Some((ru.c, q)), hilf: (!in_f(q, e)).then_some((q, e.punkt)), t: vec![f!("Mitte bis Fläche {}", mm(h.abs())), f!("Ø {} · Rand bis Fläche {}", mm(2.0 * r), mm((h.abs() - r).abs()))] } }
+            Mass { linie: Some((ru.c, e.punkt)), hilf: None, t: vec![if s > 89.7 { t!("Achse steht senkrecht auf der Fläche").into() } else { f!("Achse und Fläche im Winkel von {}", grad(s)) }, format!("Ø {}", mm(2.0 * r))] }
         }
         (Form::Eben { n: na, schief: sa }, Form::Eben { n: nb, schief: sb }) => {
             let w = winkel(na.dot(*nb)); if w < 0.15 && !sa && !sb {
-                let h = (b.c - a.c).dot(*na); if h.abs() < 0.005 { return Mass { linie: Some((a.punkt, b.punkt)), hilf: None, t: vec!["Beide Flächen liegen in einer Ebene".into(), format!("Abstand {}", mm(naechste(&a.p, &b.p).map_or(a.punkt.distance(b.punkt), |n| n.0)))] } }
+                let h = (b.c - a.c).dot(*na); if h.abs() < 0.005 { return Mass { linie: Some((a.punkt, b.punkt)), hilf: None, t: vec![t!("Beide Flächen liegen in einer Ebene").into(), f!("Abstand {}", mm(naechste(&a.p, &b.p).map_or(a.punkt.distance(b.punkt), |n| n.0)))] } }
                 let (mut p, mut q, mut hilf) = (a.punkt, a.punkt + *na * h, None); if !in_f(q, b) { let x = b.punkt - *na * h; if in_f(x, a) { p = x; q = b.punkt } else { hilf = Some((q, b.punkt)) } }
-                let n = hilf.and_then(|_| naechste(&a.p, &b.p)).filter(|n| n.0 > h.abs() + 0.005); return Mass { linie: Some((p, q)), hilf, t: vec![mm(h.abs()), n.map_or("parallel".into(), |n| format!("parallel · kürzester Weg {}", mm(n.0)))] }
+                let n = hilf.and_then(|_| naechste(&a.p, &b.p)).filter(|n| n.0 > h.abs() + 0.005); return Mass { linie: Some((p, q)), hilf, t: vec![mm(h.abs()), n.map_or("parallel".into(), |n| f!("parallel · kürzester Weg {}", mm(n.0)))] }
             }
-            let n = naechste(&a.p, &b.p); let mut t = vec![format!("Winkel {}{}", grad(w), if w < 89.95 { format!(" ({})", grad(180.0 - w)) } else { String::new() })]; if let Some(n) = n { t.push(if n.0 > 0.005 { format!("kleinster Abstand {}", mm(n.0)) } else { "Flächen berühren sich".into() }) } Mass { linie: Some(n.map_or((a.punkt, b.punkt), |n| (n.1, n.2))), hilf: None, t }
+            let n = naechste(&a.p, &b.p); let mut t = vec![f!("Winkel {}{}", grad(w), if w < 89.95 { format!(" ({})", grad(180.0 - w)) } else { String::new() })]; if let Some(n) = n { t.push(if n.0 > 0.005 { f!("kleinster Abstand {}", mm(n.0)) } else { t!("Flächen berühren sich").into() }) } Mass { linie: Some(n.map_or((a.punkt, b.punkt), |n| (n.1, n.2))), hilf: None, t }
         }
     }
 }
-pub fn einzeln(f: &Flaeche) -> String { match f.form { Form::Rund { r, .. } => format!("Ø {}", mm(2.0 * r)), Form::Eben { schief: true, .. } => "Gekrümmte Fläche, es zählt die Richtung an dieser Stelle".into(), _ => "Fläche 1 gewählt".into() } }
+pub fn einzeln(f: &Flaeche) -> String { match f.form { Form::Rund { r, .. } => format!("Ø {}", mm(2.0 * r)), Form::Eben { schief: true, .. } => t!("Gekrümmte Fläche, es zählt die Richtung an dieser Stelle").into(), _ => t!("Fläche 1 gewählt").into() } }
 
 /// Winkel (Grad, Reihenfolge XYZ wie im Kern), damit die lokale z-Achse entlang n zeigt und y möglichst nach oben
 pub fn winkel(n: Vec3) -> [f64; 3] { let z = n.normalize_or(Vec3::Z); let x = if z.z.abs() > 0.999 { Vec3::X } else { Vec3::Z.cross(z).normalize() }; aus_matrix(Mat3::from_cols(x, z.cross(x), z)) }

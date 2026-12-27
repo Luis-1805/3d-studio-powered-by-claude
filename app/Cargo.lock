@@ -2249,7 +2249,7 @@ dependencies = [
 
 [[package]]
 name = "studio3d"
-version = "2.3.1"
+version = "2.4.0"
 dependencies = [
  "arboard",
  "base64",
@@ -2261,6 +2261,7 @@ dependencies = [
  "resvg",
  "rfd",
  "serde_json",
+ "texte",
  "winit",
 ]
 
@@ -2306,6 +2307,10 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "texte"
+version = "1.0.0"
 
 [[package]]
 name = "thiserror"

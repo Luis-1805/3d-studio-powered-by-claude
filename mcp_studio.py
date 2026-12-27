@@ -29,7 +29,7 @@ def werkzeug(name, text, felder=None, pflicht=(), projekt=True):
 W = [
  werkzeug("projekt_lesen", "Liest Parameter, Schritte, Fehler und gemessene Körper des Projekts."),
  werkzeug("projekt_aendern", "Ändert Parameter und Schritte in einem Zug, rechnet das Modell und sichert bei Erfolg automatisch eine Version. Entstehen dabei Fehler, wird nichts gespeichert.", {
-    "notiz": S("Kurze deutsche Beschreibung für den Versionsverlauf, z. B. „Wand auf 3 mm verstärkt“"),
+    "notiz": S("Kurze Beschreibung in der Sprache des Nutzers für den Versionsverlauf, z. B. „Wand auf 3 mm verstärkt“"),
     "params": {"type": "array", "description": "Parameter anlegen oder ändern; loeschen: true entfernt", "items": {"type": "object", "properties": {"name": S("Name"), "wert": S("Zahl oder Formel"), "notiz": S("Bedeutung"), "loeschen": {"type": "boolean"}}, "required": ["name"]}},
     "schritte": {"type": "array", "description": "Befehle der Reihe nach", "items": {"type": "object", "properties": {
         "tu": S("Befehl", enum=["hinzufuegen", "aendern", "loeschen", "verschieben"]), "id": S("Schritt-id (bei hinzufuegen: neue, sprechende id)"), "typ": S("Schritt-Typ, nur bei hinzufuegen"), "name": S("Anzeigename"),

@@ -1,4 +1,5 @@
 //! 3D-Ansicht: Kamera, Druckplatten, Auswahl. Zeichnen übernimmt zeichner.rs, Marken und Schilder malt egui darüber.
+use texte::{f, t};
 use crate::{de, greifer::{self, Greifer}, messen::{self, Flaeche, Nachbarn}, netz::*, stil::{self, WAHL}, zeichner::*};
 use eframe::{egui::{self, *}, egui_glow, glow};
 use glam::{vec3, Mat4, Quat, Vec3, Vec4};
@@ -32,12 +33,12 @@ impl Ansicht {
         let Some(w) = w else { return }; let Some(mut m) = self.messen.take() else { return }; let voll = m.punkte.len() >= 2 || m.f.len() >= 2; if voll { m.punkte.clear(); m.f.clear() } self.linien2d.clear(); self.schilder.clear();
         if m.flaechen {
             if let Some(f) = self.flaeche_von(&w) { m.schweb = None; m.f.push(f) }
-            if m.f.len() == 1 { self.schilder.push((m.f[0].punkt, format!("{}\nJetzt die zweite Fläche anklicken", messen::einzeln(&m.f[0])))) }
+            if m.f.len() == 1 { self.schilder.push((m.f[0].punkt, f!("{}\nJetzt die zweite Fläche anklicken", messen::einzeln(&m.f[0])))) }
             else if m.f.len() == 2 { let r = messen::vergleiche(&m.f[0], &m.f[1]); let mut o = m.f[1].punkt; if let Some((a, b)) = r.linie { o = a.lerp(b, 0.5); if a.distance(b) > 0.005 { self.linien2d.push((a, b, WAHL, 3.0, false)) } } if let Some((a, b)) = r.hilf { self.linien2d.push((a, b, Color32::from_white_alpha(180), 1.5, true)) } self.schilder.push((o, r.t.join("\n"))) }
         } else {
             let mut p = w.punkt; if w.was == Was::Kante && w.info["z"].is_array() { p = v3(&w.info["z"]) } else if let Some(k) = self.koerper.iter().find(|k| k.id == w.koerper && k.netz.exakt) {
                 let mut best = 14.0; for (i, nr) in k.netz.knr.iter().enumerate() { let q = &k.netz.kanten[*nr as usize]; let mut nimm = |v: Vec3| if let Some(s) = self.auf_schirm(v) { let d = s.distance(maus); if d < best { best = d; p = v } }; if q["art"] == "LINE" { nimm(k.netz.linien[i * 2].into()); nimm(k.netz.linien[i * 2 + 1].into()); nimm(v3(&q["m"])) } } }
-            m.punkte.push(p); if let [a, b] = m.punkte[..] { let d = (b - a).as_dvec3(); self.linien2d.push((a, b, WAHL, 3.0, false)); self.schilder.push((a.lerp(b, 0.5), format!("{} mm   (x {} · y {} · z {})", de(d.length(), 2), de(d.x.abs(), 2), de(d.y.abs(), 2), de(d.z.abs(), 2)))) } else { self.linien2d.push((p, p, WAHL, 3.0, false)) }
+            m.punkte.push(p); if let [a, b] = m.punkte[..] { let d = (b - a).as_dvec3(); self.linien2d.push((a, b, WAHL, 3.0, false)); self.schilder.push((a.lerp(b, 0.5), f!("{} mm   (x {} · y {} · z {})", de(d.length(), 2), de(d.x.abs(), 2), de(d.y.abs(), 2), de(d.z.abs(), 2)))) } else { self.linien2d.push((p, p, WAHL, 3.0, false)) }
         }
         self.messen = Some(m)
     }
@@ -172,7 +173,7 @@ pub fn koerper_aus(n: &mut Value, alt: &HashMap<String, Arc<Netz>>) -> Vec<Koerp
         let key = if kern { k["key"].as_str().unwrap_or("").to_owned() } else { format!("d{i}") }; let q = if kern { k["netz"].take() } else { k.clone() }; let netz = if q.is_object() { Arc::new(Netz::aus(&q)) } else { alt.get(&key)?.clone() };
         if let Some(o) = k.as_object_mut() { for x in ["netz", "vb", "fb", "pos", "nor", "fnr", "kpos", "knr"] { o.remove(x); } }
         let r = &k["rahmen"]; let rahmen = Rahmen { min: v3(r), max: v3(&json!([r[3], r[4], r[5]])) }; let g = FARBEN[i % 8];
-        Some(Koerper { id: if kern { k["id"].as_str().unwrap_or("").to_owned() } else { i.to_string() }, key, name: k["name"].as_str().unwrap_or("Teil").to_owned(), netz, rahmen, farbe: k["farbe"].as_str().map(stil::hex).unwrap_or(Color32::from_rgb((g >> 16) as u8, (g >> 8) as u8, g as u8)), deckkraft: k["deckkraft"].as_f64().unwrap_or(1.0) as f32, palette: pal.clone(), sichtbar: true, info: std::mem::take(k) })
+        Some(Koerper { id: if kern { k["id"].as_str().unwrap_or("").to_owned() } else { i.to_string() }, key, name: k["name"].as_str().unwrap_or(t!("Teil")).to_owned(), netz, rahmen, farbe: k["farbe"].as_str().map(stil::hex).unwrap_or(Color32::from_rgb((g >> 16) as u8, (g >> 8) as u8, g as u8)), deckkraft: k["deckkraft"].as_f64().unwrap_or(1.0) as f32, palette: pal.clone(), sichtbar: true, info: std::mem::take(k) })
     }).collect()
 }
 #[cfg(test)]
