@@ -14,14 +14,25 @@ def bild(n):
     d.polygon(q((.5, .17), (.8, .335), (.5, .5), (.2, .335)), fill="#ffffff"); d.polygon(q((.2, .335), (.5, .5), (.5, .84), (.2, .675)), fill=LINKS); d.polygon(q((.8, .335), (.5, .5), (.5, .84), (.8, .675)), fill=RECHTS)
     for l in (((.5, .5), (.5, .84)), ((.5, .5), (.2, .335)), ((.5, .5), (.8, .335))): d.line(q(*l), fill=GRUND, width=max(2, round(s * .022)))
     return b.resize((n, n), Image.LANCZOS)
-def ressourcen(exe, manifest=True):
-    """Symbol und Manifest in die Programmdatei schreiben."""
+def angaben(was):
+    """Eigenschaften → Details: Produkt, Version und Beschreibung, damit Windows und Nutzer sehen, was das für ein Programm ist."""
+    v = tomllib.load(open(os.path.join(A, "Cargo.toml"), "rb"))["package"]["version"]; z = tuple(map(int, v.split("."))) + (0,); voll = lambda b: b + b"\0" * (-len(b) % 4)
+    def feld(name, wert, art, kinder=()):
+        n = voll(b"\0" * 6 + (name + "\0").encode("utf-16-le")) + wert; k = b""
+        for x in kinder: k = voll(k) + x
+        b = (voll(n) if kinder else n) + k; return struct.pack("<3H", len(b), len(wert) // 2 if art else len(wert), art) + b[6:]
+    texte = {"CompanyName": "Luis-1805 (GitHub)", "FileDescription": was, "FileVersion": v, "ProductName": NAME, "ProductVersion": v, "LegalCopyright": "Luis-1805"}
+    fest = struct.pack("<13I", 0xFEEF04BD, 0x10000, z[0] << 16 | z[1], z[2] << 16, z[0] << 16 | z[1], z[2] << 16, 63, 0, 0x40004, 1, 0, 0, 0)
+    return feld("VS_VERSION_INFO", fest, 0, [feld("StringFileInfo", b"", 1, [feld("040704b0", b"", 1, [feld(k, (w + "\0").encode("utf-16-le"), 1) for k, w in texte.items()])]), feld("VarFileInfo", b"", 1, [feld("Translation", struct.pack("<2H", 0x407, 1200), 0)])])
+def ressourcen(exe, manifest=True, was=None):
+    """Symbol, Angaben und Manifest in die Programmdatei schreiben."""
     k = ctypes.WinDLL("kernel32", use_last_error=True); k.BeginUpdateResourceW.restype = w.HANDLE; k.UpdateResourceW.argtypes = [w.HANDLE, ctypes.c_void_p, ctypes.c_void_p, w.WORD, ctypes.c_char_p, w.DWORD]; k.EndUpdateResourceW.argtypes = [w.HANDLE, w.BOOL]
     h = k.BeginUpdateResourceW(exe, False); G = (16, 20, 24, 32, 40, 48, 64, 128, 256); kopf = struct.pack("<3H", 0, 1, len(G))
     def rein(typ, nr, d):
         if not k.UpdateResourceW(h, typ, nr, 0, d, len(d)): raise ctypes.WinError(ctypes.get_last_error())
     for i, n in enumerate(G, 1): p = io.BytesIO(); bild(n).save(p, "PNG"); rein(3, i, p.getvalue()); kopf += struct.pack("<4B2HIH", n % 256, n % 256, 0, 0, 1, 32, len(p.getvalue()), i)
     rein(14, 1, kopf)
+    if was: rein(16, 1, angaben(was))
     if manifest: rein(24, 1, b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency><compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness><activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage></windowsSettings></application></assembly>')
     if not k.EndUpdateResourceW(h, False): raise ctypes.WinError(ctypes.get_last_error())
 
@@ -93,7 +104,7 @@ def gepackt(l):
     d = block(l); t = f"{z}.{os.getpid()}"; open(t, "wb").write(d); os.replace(t, z); return d
 def installer():
     alt = os.path.join(Z, "dist", NAME.replace(" ", "-") + "-Setup.exe"); os.path.exists(alt) and os.remove(alt)         # schlägt der Bau fehl, bleibt kein veraltetes Setup liegen
-    e = os.path.join(BAU, KENN + "-installer", "release", "fertig.exe"); shutil.copy(os.path.join(os.path.dirname(e), "installer.exe"), e); passt(e); ressourcen(e)
+    e = os.path.join(BAU, KENN + "-installer", "release", "fertig.exe"); shutil.copy(os.path.join(os.path.dirname(e), "installer.exe"), e); passt(e); ressourcen(e, was=NAME + " Installer")
     alle = {r.replace("\\", "/").lower(): (r, p) for r, p in dateien()}; fehlt = [m for m in ("numpy", "scipy", "matplotlib", "build123d", "manifold3d", "trimesh", "pil") if f"python/lib/site-packages/{m}/__init__.py" not in alle and not any(k.startswith(f"python/lib/site-packages/{m}.") for k in alle)]; assert not fehlt, f"Im Python fehlen: {fehlt}"
     alle = sorted(alle.values(), key=lambda x: (-os.path.getsize(x[1]), x[0])); bl = {n: [0, []] for n in ("programm", "libcef", "rest", "py1", "py2", "py3", "py4")}
     def wohin(r):
@@ -123,7 +134,7 @@ if __name__ == "__main__":
     if not os.path.exists(s) or open(s, "rb").read() != p.getvalue(): open(s, "wb").write(p.getvalue())
     with ThreadPoolExecutor() as pool:                                        # App und Installer gleichzeitig
         for x in [pool.submit(cargo, A, KENN, **D)] + ([pool.submit(cargo, os.path.join(A, "installer"), KENN + "-installer", **D)] if "--installer" in sys.argv else []): x.result()
-    r = os.path.join(BAU, KENN, "release"); neu = os.path.join(r, "fertig.exe"); shutil.copy(os.path.join(r, "studio3d.exe"), neu); passt(neu); ressourcen(neu); shutil.copy(neu, os.path.join(Z, NAME + ".exe"))
+    r = os.path.join(BAU, KENN, "release"); neu = os.path.join(r, "fertig.exe"); shutil.copy(os.path.join(r, "studio3d.exe"), neu); passt(neu); ressourcen(neu, was=NAME); shutil.copy(neu, os.path.join(Z, NAME + ".exe"))
     markt(); git()
     print("App:", os.path.join(Z, NAME + ".exe"), os.path.getsize(neu) // 1024, "KB")
     if "--installer" in sys.argv: installer()
