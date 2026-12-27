@@ -136,15 +136,22 @@ impl Studio {
     // ---------- Linke Spalte ----------
     pub fn links(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing = vec2(6.0, 4.0); self.vor_reiter(ui); if self.w.vor.an && self.id.is_some() && self.w.zurueck.is_none() { return self.vor_liste(ui) }
-        if self.hat_doc() { block(ui, |ui| self.params(ui)); block(ui, |ui| self.schrittliste(ui)); self.teileliste(ui); self.druck_block(ui) } else if self.datei.is_object() { self.druck_block(ui); self.teileliste(ui) } if self.ist_code() { self.code_links(ui) }
+        if self.hat_doc() {
+            let an = self.selbst(); block(ui, |ui| { let b = ui.available_width(); if knopf(sy::STIFT, "Selbst bauen").an(an).breit(b).titel(if an { "Werkzeuge und Bauschritte wieder wegräumen" } else { "Werkzeuge zum Zeichnen und Bauen und die einzelnen Bauschritte zeigen" }).zeig(ui).clicked() { self.selbst_setzen(!an) } });
+            // Steckt ein Bauschritt fest, muss man ihn auch ohne die Werkzeuge finden
+            let fest = self.w.erg["fehler"].as_object().is_some_and(|f| !f.is_empty()); if an || !liste(&self.doc, "params").is_empty() { block(ui, |ui| self.params(ui)) } if an || fest { block(ui, |ui| self.schrittliste(ui)) } self.teileliste(ui); self.druck_block(ui)
+        } else if self.datei.is_object() { self.druck_block(ui); self.teileliste(ui) } if self.ist_code() { self.code_links(ui) }
     }
+    /// Bauwerkzeuge und Schritte sind nur zu sehen, wenn der Nutzer selbst bauen will
+    pub fn selbst(&self) -> bool { self.bib["selbst"] == true }
+    pub fn selbst_setzen(&mut self, an: bool) { self.bib["selbst"] = json!(an); if !an { self.w.aktiv = None; self.a.greifer = None; self.rechne_neu() } self.api("einstellungen", json!({"selbst": an}), |_, _| {}) }
     fn params(&mut self, ui: &mut Ui) {
-        let f = farben(ui.ctx()); let mut plus_ = false; ui.horizontal(|ui| { stil::h2(ui, "Parameter"); stil::rechts(ui, |ui| plus_ = nur(sy::PLUS, "Parameter hinzufügen").klein().zeig(ui).clicked()) }); let we = self.werte().clone(); let pf = self.w.erg["paramfehler"].clone(); let n = liste(&self.doc, "params").len();
+        let an = self.selbst(); let f = farben(ui.ctx()); let mut plus_ = false; ui.horizontal(|ui| { stil::h2(ui, "Parameter"); if an { stil::rechts(ui, |ui| plus_ = nur(sy::PLUS, "Parameter hinzufügen").klein().zeig(ui).clicked()) } }); let we = self.werte().clone(); let pf = self.w.erg["paramfehler"].clone(); let n = liste(&self.doc, "params").len();
         if n == 0 { stil::leise(ui, "Benannte Maße. In jedem Zahlenfeld darf eine Formel stehen, zum Beispiel B/2 - W."); } let mut weg = None;
         for i in 0..n {
             let b = ui.available_width(); let name = s(&self.doc["params"][i], "name").to_owned(); let notiz = s(&self.doc["params"][i], "notiz").to_owned();
             ui.horizontal(|ui| { ui.spacing_mut().item_spacing.x = 4.0; let mut t = match &self.w.param_name { Some((j, t)) if *j == i => t.clone(), _ => name.clone() }; let mut a = stil::eingabe(&mut t, "").id_salt(("pn", i)).desired_width(b - 92.0 - 26.0 - 8.0).show(ui); if self.w.param_neu == Some(i) { self.w.param_neu = None; a.response.request_focus(); a.state.cursor.set_char_range(Some(text::CCursorRange::two(text::CCursor::new(0), text::CCursor::new(t.chars().count())))); a.state.clone().store(ui.ctx(), a.response.id); } let r = a.response.response; let r = if notiz.is_empty() { r } else { r.on_hover_text(&notiz) }; if r.changed() { self.w.param_name = Some((i, t)) } if r.lost_focus() { if let Some((_, t)) = self.w.param_name.take() { self.tu(move |st| st.benenne_param(i, &t)) } }
-                zahlfeld(ui, &mut self.doc["params"][i]["wert"], &name, Some(""), &we, 92.0); if nur(sy::X, "Parameter entfernen").klein().zeig(ui).clicked() { weg = Some(i) } });
+                zahlfeld(ui, &mut self.doc["params"][i]["wert"], &name, Some(""), &we, 92.0); if an && nur(sy::X, "Parameter entfernen").klein().zeig(ui).clicked() { weg = Some(i) } });
             let fe = s(&pf, &name); if !fe.is_empty() { stil::text(ui, fe, stil::normal(12.5), f.rot); } else { let w = text(&self.doc["params"][i]["wert"]); let mut l = vec![]; if !notiz.is_empty() { l.push(notiz) } if !ist_zahl(&w) { if let Some(x) = we[&name].as_f64() { l.push(format!("= {}", zahl_de(x))) } } if !l.is_empty() { ui.horizontal(|ui| { ui.add_space(6.0); stil::leise(ui, l.join("  ")) }); } }
         }
         if let Some(l) = self.doc["params"].as_array_mut() { if let Some(i) = weg { l.remove(i); } if plus_ { let mut i = 1; while l.iter().any(|p| s(p, "name") == format!("Mass{i}")) { i += 1 } l.push(json!({"name": format!("Mass{i}"), "wert": "10", "notiz": ""})); self.w.param_neu = Some(l.len() - 1) } }
@@ -153,7 +160,7 @@ impl Studio {
         let f = farben(ui.ctx()); stil::h2(ui, "Schritte"); let l = liste(&self.doc, "schritte").to_vec(); if l.is_empty() { stil::leise(ui, "Oben ein Werkzeug wählen, zum Beispiel Skizze oder Quader. Jeder Schritt bleibt änderbar."); } let fehler = self.w.erg["fehler"].clone(); let mut zug = None; ui.spacing_mut().item_spacing.y = 0.0;
         for (i, x) in l.iter().enumerate() {
             let id = s(x, "id").to_owned(); let fe = s(&fehler, &id).to_owned(); let (an, name) = (x["aktiv"] != false, s(x, "name").to_owned()); let gew = self.w.aktiv.as_deref() == Some(&id); let menue = Id::unique(("sm", &id));
-            let r = zeile(ui, &name, gew, 32.0, |ui| { let k = nur(sy::MEHR, "Mehr").klein().zeig(ui); Popup::menu(&k).id(menue).show(|ui| self.schritt_menue(ui, x, i, l.len())); if nur(if an { sy::AUGE } else { sy::ZU }, if an { "Schritt ausschalten" } else { "Schritt einschalten" }).klein().zeig(ui).clicked() { self.doc["schritte"][i]["aktiv"] = json!(!an) } if !fe.is_empty() { stil::text(ui, "!", stil::dick(14.0), f.rot); }
+            let r = zeile(ui, &name, gew, 32.0, |ui| { let k = nur(sy::MEHR, "Mehr").klein().zeig(ui); Popup::menu(&k).id(menue).show(|ui| self.schritt_menue(ui, x, i, l.len())); if !an { stil::leise(ui, "abgeschaltet").on_hover_text("Dieser Schritt fehlt gerade im Modell. Einschalten über „…“"); } if !fe.is_empty() { stil::text(ui, "!", stil::dick(14.0), f.rot); }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| { symbol(ui, st::symbol(s(x, "typ")), f.tinte); let t = RichText::new(&name).color(if !fe.is_empty() { f.rot } else if an { f.tinte } else { f.leise }); ui.add(Label::new(if an { t } else { t.strikethrough() }).truncate()); }); });
             let r = if fe.is_empty() { r } else { r.on_hover_text(&fe) }; r.dnd_set_drag_payload(i); if let Some(v) = r.dnd_hover_payload::<usize>() { if *v != i { ui.painter().hline(r.rect.x_range(), r.rect.top(), Stroke::new(2.0, f.akzent)); } } if let Some(v) = r.dnd_release_payload::<usize>() { zug = Some((*v, i)) }
             if r.clicked() { self.waehle_schritt(if gew { None } else { Some(id) }) } r.context_menu(|ui| self.schritt_menue(ui, x, i, l.len()));
@@ -163,10 +170,11 @@ impl Studio {
     fn schritt_menue(&mut self, ui: &mut Ui, x: &Value, i: usize, n: usize) {
         let id = s(x, "id").to_owned(); let name = s(x, "name").to_owned(); ui.spacing_mut().item_spacing.y = 0.0; let m = |ui: &mut Ui, a: &str, b: &str| { let r = knopf(a, b).still().links().breit(210.0).zeig(ui).clicked(); if r { ui.close() } r };
         if m(ui, sy::STIFT, "Umbenennen") { let id = id.clone(); self.tu(move |st| st.eingabe("Schritt umbenennen", &name, "Umbenennen", 60, move |st, n| if let Some(x) = st.doc["schritte"].as_array_mut().into_iter().flatten().find(|x| s(x, "id") == id) { x["name"] = json!(n) })) }
+        let an = x["aktiv"] != false; if m(ui, if an { sy::X } else { sy::PRUEFEN }, if an { "Schritt abschalten" } else { "Schritt wieder einschalten" }) { self.doc["schritte"][i]["aktiv"] = json!(!an) }
         if m(ui, sy::KOPIE, "Duplizieren (Strg+D)") { let id = id.clone(); self.tu(move |st| st.dupliziere_schritt(&id)) } if i > 0 && m(ui, sy::ZURUECK, "Nach oben") { self.tu(move |st| st.verschiebe(i, i - 1)) } if i + 1 < n && m(ui, sy::PFEIL, "Nach unten") { self.tu(move |st| st.verschiebe(i, i + 1)) } if m(ui, sy::WEG, "Löschen") { self.tu(move |st| st.loesche_schritt(&id)) }
     }
     fn teileliste(&mut self, ui: &mut Ui) {
-        let doc = self.hat_doc(); let platten = liste(&self.w.datei.netz, "platten").to_vec(); let alle: Vec<Koerper> = self.a.koerper.iter().filter(|k| self.auf_platte(k)).cloned().collect(); let viele = platten.len() > 1 && self.w.datei.platte.is_none(); let titel = if doc { "Körper".to_owned() } else { format!("Teile ({})", alle.len()) };
+        let doc = self.hat_doc(); let platten = liste(&self.w.datei.netz, "platten").to_vec(); let alle: Vec<Koerper> = self.a.koerper.iter().filter(|k| self.auf_platte(k)).cloned().collect(); if doc && alle.is_empty() { return } let viele = platten.len() > 1 && self.w.datei.platte.is_none(); let titel = if doc { "Körper".to_owned() } else { format!("Teile ({})", alle.len()) };
         block(ui, |ui| klappe(ui, "teile", &titel, !viele, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0; if !viele { for k in &alle { self.teil_zeile(ui, k) } return }
             for (i, p) in platten.iter().enumerate() { let l: Vec<&Koerper> = alle.iter().filter(|k| k.info["platte"].as_u64() == Some(i as u64)).collect(); if l.is_empty() { continue } ui.add_space(8.0); let r = stil::h3(ui, format!("{}  {}", p["nr"], if s(p, "name").is_empty() { s(p, "inhalt") } else { s(p, "name") })); if self.kann_teile() { r.interact(Sense::click()).context_menu(|ui| self.platten_menue(ui, i)); } for k in l { self.teil_zeile(ui, k) } }
@@ -176,7 +184,7 @@ impl Studio {
     fn teil_zeile(&mut self, ui: &mut Ui, k: &Koerper) {
         let f = farben(ui.ctx()); let gew = self.w.koerper.as_ref() == Some(&k.id); let aus = self.w.aus.contains(&k.id); let taten = !self.teil_taten(k).is_empty(); let menue = Id::unique(("tm", &k.id));
         let r = zeile(ui, &k.name, gew, 32.0, |ui| {
-            if taten { let b = nur(sy::MEHR, "Mehr").klein().zeig(ui); Popup::menu(&b).id(menue).show(|ui| self.teil_menue(ui, k)); } if nur(if aus { sy::ZU } else { sy::AUGE }, "Zeigen oder ausblenden").klein().zeig(ui).clicked() { let id = k.id.clone(); self.tu(move |st| { if !st.w.aus.remove(&id) { st.w.aus.insert(id); } st.zeige_koerper() }) }
+            if taten { let b = nur(sy::MEHR, "Mehr").klein().zeig(ui); Popup::menu(&b).id(menue).show(|ui| self.teil_menue(ui, k)); } if nur(if aus { sy::ZU } else { sy::AUGE }, if aus { "Wieder zeigen" } else { "Ausblenden (fehlt dann auch beim Export)" }).klein().zeig(ui).clicked() { let id = k.id.clone(); self.tu(move |st| { if !st.w.aus.remove(&id) { st.w.aus.insert(id); } st.zeige_koerper() }) }
             if k.info["art"] == "netz" { stil::leise(ui, "Netz").on_hover_text("Netz: Runden, Fasen und Aushöhlen gehen hier nicht"); } if let Some(n) = k.info["stuecke"].as_u64().filter(|n| *n > 1) { ui.add(Label::new(RichText::new(format!("{n} Stücke")).font(stil::normal(12.5)).color(f.gelb))).on_hover_text("Der Körper besteht aus mehreren Stücken, die sich nicht berühren"); } if !k.netz.mal.is_empty() { stil::leise(ui, "bemalt").on_hover_text("In Bambu Studio mit mehreren Farben bemalt"); }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| { self.filament_punkt(ui, k); let t = RichText::new(&k.name).color(if aus { f.leise } else { f.tinte }); ui.add(Label::new(if aus { t.strikethrough() } else { t }).truncate()); });
         });
@@ -193,7 +201,7 @@ impl Studio {
                 else { d.push(("Fläche", format!("{} mm²", de(sum("a"), 1)))); if let Some(r) = r { d.push(("Durchmesser", format!("{} mm", zahl_de(2.0 * r)))) } d.push(("Mitte", p3(&i["c"]))); if w.len() > 1 { format!("{} Flächen", w.len()) } else { match s(i, "art") { "PLANE" => "Ebene Fläche", "CYLINDER" => "Zylinderfläche", _ => "Fläche" }.into() } };
             stil::h2(ui, t); paare(ui, &d); if let Some(k) = self.a.koerper.iter().find(|k| k.id == e.koerper) { stil::leise(ui, format!("Körper: {}", k.name)); } if w.len() == 1 { stil::leise(ui, "Mit Umschalt mehrere auswählen."); } return
         }
-        if self.a.koerper.is_empty() { if self.hat_doc() { stil::h2(ui, "So geht’s los"); for t in ["Oben „Skizze“ für eine eigene Form oder „Quader“ für einen Grundkörper wählen.", "Danach Kanten oder Flächen anklicken: Es erscheinen die passenden Werkzeuge.", "Vorhandene STL-, 3MF- oder STEP-Dateien einfach ins Fenster ziehen."] { stil::text(ui, t, stil::normal(14.0), f.leise); } } return }
+        if self.a.koerper.is_empty() { if self.hat_doc() { stil::h2(ui, "So geht’s los"); for t in ["Am einfachsten beschreibst du Claude, was du brauchst.", "Oder links auf „Selbst bauen“ klicken und oben mit „Skizze“ oder „Quader“ beginnen.", "Danach Kanten oder Flächen anklicken: Es erscheinen die passenden Werkzeuge.", "Vorhandene STL-, 3MF- oder STEP-Dateien einfach ins Fenster ziehen."] { stil::text(ui, t, stil::normal(14.0), f.leise); } } return }
         let k = self.w.koerper.as_ref().and_then(|i| self.a.koerper.iter().find(|k| &k.id == i)); for q in k.map_or(&self.a.koerper[..self.a.koerper.len().min(30)], std::slice::from_ref) { let r = rahmen6(q); stil::h2(ui, &q.name); let mut l = vec![("Maße", format!("{} mm", [0, 1, 2].map(|i| de(r[i + 3] - r[i], 1)).join(" × "))), ("Volumen", format!("{} cm³", zahl_de(z(&q.info, "volumen") / 1000.0)))]; if z(&q.info, "dreiecke") > 0.0 { l.push(("Dreiecke", de(z(&q.info, "dreiecke"), 0))) } paare(ui, &l) }
         if self.datei.is_object() { stil::leise(ui, s(&self.datei, "pfad")); }
     }
@@ -242,6 +250,7 @@ impl Studio {
         }));
     }
     pub fn kontext(&mut self, ui: &Ui, r: Rect) {
+        if self.hat_doc() && !self.selbst() { return }
         let mut l: Vec<(&'static str, &'static str, Result<&'static str, TeilTat>)> = vec![]; let w = self.a.wahl.first().cloned();
         if !self.hat_doc() { if let Some(k) = self.teil_da() { l.extend(self.teil_taten(k).into_iter().map(|(t, s, n)| (s, n, Err(t)))) } } else if let Some(w) = &w { let mut b = |t: &'static str, n: &'static str| l.push((st::symbol(t), if n.is_empty() { st::name(t) } else { n }, Ok(t))); let ex = !w.info.is_null();
             if w.was == Was::Kante { b("rundung", ""); b("fase", ""); if w.info["z"].is_array() { b("loch", "Loch in der Mitte") } } else if eben(Some(w)) { b("skizze", "Skizze hier"); b("loch", "Loch hier"); if ex { b("ziehen", "") } b("text", "Text"); if ex { b("aushoehlen", "Hier offen aushöhlen"); b("rundung", "Kanten runden") } b("auflegen", "") } else { b("loch", "Loch hier"); if ex { b("rundung", "Kanten runden") } } }

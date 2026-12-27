@@ -3,7 +3,7 @@ import ctypes, hashlib, json, os, re, shutil, subprocess, threading, urllib.erro
 REPO = "Luis-1805/3d-studio-powered-by-claude"
 DATEI = "3D-Studio-Powered-by-Claude-Setup.exe"
 API = os.environ.get("STUDIO_UPDATE_TEST") or "https://api.github.com"      # nur für den Selbsttest eine andere Adresse
-TEST = bool(os.environ.get("STUDIO_UPDATE_TEST")); ORT = [""]; GROESSE = 900_000_000
+TEST = bool(os.environ.get("STUDIO_UPDATE_TEST")); ORT = [""]; GROESSE = 900_000_000; HIER = os.path.dirname(os.path.abspath(__file__))
 _schloss = threading.Lock(); STAND = {"stand": "unbekannt"}; MELDE = [lambda: None]
 
 class Zugang(ValueError): pass
@@ -43,33 +43,49 @@ def pruefe(jetzt, laden):
     if not _schloss.acquire(blocking=False): return
     try:
         _setze(stand="sucht"); r = _neueste()
-        if not r or zahl(r.get("tag_name")) <= zahl(jetzt): shutil.rmtree(_ordner(), ignore_errors=True); return _setze(stand="aktuell")
+        if not r or zahl(r.get("tag_name")) <= zahl(jetzt): shutil.rmtree(_ordner(), ignore_errors=True); shutil.rmtree(os.path.join(ORT[0], "pakete"), ignore_errors=True); return _setze(stand="aktuell")
         a = next((a for a in r.get("assets") or [] if a.get("name") == DATEI), None); v = ".".join(map(str, zahl(r["tag_name"]))); summe = re.fullmatch(r"sha256:([0-9a-f]{64})", str((a or {}).get("digest") or ""))
-        info = {"version": v, "text": str(r.get("body") or "")[:20000], "seite": f"https://github.com/{REPO}/releases/tag/{r['tag_name']}", "groesse": (a or {}).get("size", 0)}
+        info = {"version": v, "text": str(r.get("body") or "")[:20000], "seite": f"https://github.com/{REPO}/releases/tag/{r['tag_name']}", "groesse": (a or {}).get("size", 0), "laden": _groesse(r, a) if a else 0}
         if not a or not summe or not 0 < a["size"] < GROESSE: return _setze(stand="fehler", fehler=f"Version {v} ist da, aber ohne prüfbaren Installer", **info)
         z = os.path.join(_ordner(), f"{v}-{DATEI}")
-        if _stimmt(z, summe[1]): return _setze(stand="bereit", datei=z, summe=summe[1], **info)
-        if not laden: return _setze(stand="neu", **info)
-        _lade(a, r, z, summe[1], info)
+        if not _stimmt(z, summe[1]):
+            if not laden: return _setze(stand="neu", **info)
+            _lade(a, r, z, summe[1], info)
+        _pakete(z, info); _setze(stand="bereit", datei=z, summe=summe[1], **info)
     except Zugang: _setze(stand="zugang")
     except (ValueError, OSError, subprocess.SubprocessError, KeyError) as e: _setze(stand="fehler", fehler=str(e) if isinstance(e, ValueError) else "Das Update ließ sich nicht laden. Das Studio versucht es später noch einmal")
     finally: _schloss.release()
+def _groesse(r, a):
+    """Was das Update insgesamt lädt: das kleine Setup und die Pakete, die hier noch nicht genauso installiert sind."""
+    try:
+        with open(os.path.join(HIER, "pakete.txt"), encoding="utf-8") as f: da = {z[1:17] for z in f if z.startswith("#")}
+    except OSError: da = set()
+    return a["size"] + sum(x["size"] for x in r.get("assets") or [] if (m := re.fullmatch(r"paket-([0-9a-f]{16})\.xz", str(x.get("name")))) and m[1] not in da)
+def _pakete(z, info):
+    """Das Setup holt seine Pakete selbst und prüft sie. Hier schon vorab, damit nach dem Schließen nichts mehr zu laden ist."""
+    vorn = info["groesse"] / info["laden"] * 100; ende = ""; _setze(stand="laedt", prozent=int(vorn), **info)
+    with subprocess.Popen([z, "/laden", "/D=" + HIER], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=os.path.dirname(z), creationflags=0x08000000) as p:
+        for b in p.stdout:
+            ende = b.decode("utf-8", "replace").strip()
+            if ende.isdigit() and (n := int(vorn + (100 - vorn) * int(ende) / 100)) > STAND["prozent"]: STAND["prozent"] = n; MELDE[0]()
+    if ende == "zugang": raise Zugang("pakete")
+    if ende != "fertig": raise ValueError(ende.removeprefix("fehler ") if ende.startswith("fehler ") else "Das Update ließ sich nicht laden. Das Studio versucht es später noch einmal")
 def _stimmt(p, summe):
     try:
         with open(p, "rb") as f: return hashlib.file_digest(f, "sha256").hexdigest() == summe
     except OSError: return False
 def _lade(a, r, z, summe, info):
     shutil.rmtree(_ordner(), ignore_errors=True); os.makedirs(_ordner(), exist_ok=True)
-    if shutil.disk_usage(_ordner()).free < a["size"] * 5: raise ValueError("Für das Update ist zu wenig Platz auf der Festplatte")
+    if shutil.disk_usage(_ordner()).free < info["laden"] * 5: raise ValueError("Für das Update ist zu wenig Platz auf der Festplatte")
     _setze(stand="laedt", prozent=0, **info); t = z + ".teil"
     with _hol(f"/repos/{REPO}/releases/assets/{int(a['id'])}", "", "application/octet-stream") as q, open(t, "wb") as f:
             n = p = 0
             while b := q.read(1 << 18):
                 f.write(b); n += len(b)
                 if n > a["size"]: raise ValueError("Der Download ist größer als angekündigt")
-                if n * 100 // a["size"] >= p + 2: p = n * 100 // a["size"]; STAND["prozent"] = p; MELDE[0]()
+                if n * 100 // info["laden"] >= p + 2: p = n * 100 // info["laden"]; STAND["prozent"] = p; MELDE[0]()
     if not _stimmt(t, summe): os.path.exists(t) and os.remove(t); raise ValueError("Der Download ist beschädigt und wurde verworfen. Das Studio versucht es später noch einmal")
-    os.replace(t, z); _setze(stand="bereit", datei=z, summe=summe, **info)
+    os.replace(t, z)
 def bereit():
     """Pfad des geprüften Installers oder leer."""
     return STAND["datei"] if STAND.get("stand") == "bereit" and _stimmt(STAND["datei"], STAND["summe"]) else ""

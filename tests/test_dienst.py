@@ -254,6 +254,7 @@ try:
     # Filamente aus Bambu Studio auf diesem PC
     json.dump({"presets": {"filaments": ["Bambu PLA Basic @BBL X2D 0.4 nozzle", "Bambu PETG HF @BBL X2D 0.4 nozzle"], "filament_colors": "#C12E1F,#000000"}, "access_code": "GEHEIM2"}, open(os.path.join(K, "bambu.conf"), "w"))
     sp = ruf("/api/spulen", {"tu": "abgleich"})[1]; soll(f"Zuletzt in Bambu Studio {sp}", sp["quelle"] == "pc" and [(x["profil"], x["farbe"]) for x in sp["liste"]] == [("Bambu PLA Basic", "#C12E1F"), ("Bambu PETG HF", "#000000")] and "GEHEIM2" not in json.dumps(sp))
+    soll("Selbst bauen", st(selbst=True)[1].get("selbst") is True and st(selbst="ja")[1]["selbst"] is True and st(selbst=False)[1]["selbst"] is False)
     soll("Sprache der Webseite", st(web_sprache="en")[1]["web_sprache"] == "en" and st(web_sprache="unsinn")[1]["web_sprache"] == "en")
     # Skripte und Code ohne Nachfrage, nur nach Einstellung des Nutzers
     soll("Fragt zuerst", D0["freigabe"] == "fragen" and st(freigabe="unsinn")[1]["freigabe"] == "fragen"); st(freigabe="alle"); P = "Druckerwahl"; r = mcp(("projekt_aendern", {"notiz": "Code 2", "schritte": [q("c2", "code", code="teil = Box(4, 4, 4)")]})); soll(f"Code ohne Frage {r}", not r[0].get("isError")); st(freigabe="fragen")

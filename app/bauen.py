@@ -33,11 +33,12 @@ def passt(p):
 CEF, SHA1 = "cef_binary_150.0.26+g3457369+chromium-150.0.7871.323_windows64_minimal", "1aaa6f741402f2abea0f6a7d36779fec3c734398"
 def cef():
     o = os.path.join(tempfile.gettempdir(), "3dn-cef"); z = os.path.join(o, CEF)
-    if not os.path.isdir(z):
-        os.makedirs(o, exist_ok=True); p = os.path.join(o, "cef.tar.xz"); print("Chromium wird geladen (132 MB) …"); urllib.request.urlretrieve("https://cef-builds.spotifycdn.com/" + urllib.parse.quote(CEF) + ".tar.xz", p)
+    l = os.path.join(o, "inhalt.txt")                                         # Windows räumt alte Dateien im Temp-Ordner einzeln weg
+    if not os.path.isfile(l) or not all(os.path.isfile(os.path.join(z, n)) for n in open(l, encoding="utf-8").read().split("\n")):
+        shutil.rmtree(z, ignore_errors=True); os.makedirs(o, exist_ok=True); p = os.path.join(o, "cef.tar.xz"); print("Chromium wird geladen (132 MB) …"); urllib.request.urlretrieve("https://cef-builds.spotifycdn.com/" + urllib.parse.quote(CEF) + ".tar.xz", p)
         with open(p, "rb") as f: assert hashlib.sha1(f.read()).hexdigest() == SHA1, "Die Prüfsumme von Chromium stimmt nicht"
         with tarfile.open(p) as t: t.extractall(o, filter="data")
-        os.remove(p)
+        os.remove(p); open(l, "w", encoding="utf-8").write("\n".join(os.path.relpath(os.path.join(w, n), z) for w, _, f in os.walk(z) for n in f))
     return z
 # ---------- Git ----------
 GIT, GIT_SHA = "2.56.1.windows.2/MinGit-2.56.1.2-busybox-64-bit.zip", "5384d777e7254568dc79a137e7d04e2b6070076af399d574bff06c3f3ffa53f0"
@@ -66,25 +67,25 @@ def dateien():
     """(Pfad im Programmordner, Quelldatei): das Studio und ein eigenes Python ohne Entwicklerteile."""
     for m in PROGRAMM:
         for p in glob.glob(os.path.join(Z, m), recursive=True):
-            if os.path.isfile(p) and "__pycache__" not in p: yield os.path.relpath(p, Z), p
-    P = sys.base_prefix; weg = {"__pycache__", "test", "tests", "idlelib", "tkinter", "ensurepip", "turtledemo", "lib2to3", "pip"}
+            if os.path.isfile(p) and "__pycache__" not in p and os.path.relpath(p, Z) != "fassung.py": yield os.path.relpath(p, Z), p
+    P = sys.base_prefix; weg = {"__pycache__", "test", "tests", "idlelib", "tkinter", "ensurepip", "turtledemo", "lib2to3", "pip", "sample_data", "_assets"}                       # _assets: 90 MB Holz- und Metallbilder von threejs_materials für glTF, die das Studio nie zeigt
     for n in os.listdir(P):
-        if n.lower().endswith((".dll", ".txt")) or n in ("python.exe", "pythonw.exe"): yield "python/" + n, os.path.join(P, n)
+        if n.lower().endswith(".dll") or n == "LICENSE.txt" or n in ("python.exe", "pythonw.exe"): yield "python/" + n, os.path.join(P, n)
     U = site.getusersitepackages()                                            # pip legt Pakete ohne Schreibrecht hier ab
     for o, hin in ((os.path.join(P, "DLLs"), "DLLs"), (os.path.join(P, "Lib"), "Lib"), (U, "Lib/site-packages")):
         for w, d, f in os.walk(o):
             d[:] = [x for x in d if x not in weg and not x.startswith("pip-")]
             for n in f:
-                if not n.lower().endswith((".pyc", ".pyi", ".pdb", ".lib")) and not n.startswith(("tcl", "tk8", "_tkinter")) and n not in ("direct_url.json", "RECORD"): yield os.path.normpath(os.path.join("python", hin, os.path.relpath(os.path.join(w, n), o))), os.path.join(w, n)
+                if not n.lower().endswith((".pyc", ".pyi", ".pdb", ".lib")) and not n.startswith(("tcl", "tk8", "_tkinter")) and n not in ("direct_url.json", "RECORD") and not n.startswith("_avif."): yield os.path.normpath(os.path.join("python", hin, os.path.relpath(os.path.join(w, n), o))), os.path.join(w, n)
 def block(l):
-    c = lzma.LZMACompressor(lzma.FORMAT_XZ, filters=[{"id": lzma.FILTER_LZMA2, "preset": 6, "dict_size": 1 << 26}]); o = []
+    c = lzma.LZMACompressor(lzma.FORMAT_XZ, filters=[{"id": lzma.FILTER_X86}, {"id": lzma.FILTER_LZMA2, "preset": 9 | lzma.PRESET_EXTREME, "dict_size": 1 << 26}]); o = []
     for rel, p in l:
         with open(p, "rb") as f: d = f.read()
         n = rel.replace("\\", "/").encode(); o.append(c.compress(struct.pack("<I", len(n)) + n + struct.pack("<Q", len(d)) + d))
     return b"".join([*o, c.compress(struct.pack("<I", 0)), c.flush()])
 def gepackt(l):
     """Block aus dem Zwischenspeicher, sonst neu packen. Python, Chromium und Git ändern sich fast nie und sind in beiden Fassungen gleich."""
-    h = hashlib.sha256(b"xz6")
+    h = hashlib.sha256(b"xz9x86")
     for rel, p in l:
         with open(p, "rb") as f: h.update(rel.replace("\\", "/").encode() + b"\0" + hashlib.file_digest(f, "sha256").digest())
     o = os.path.join(BAU, "pakete"); z = os.path.join(o, h.hexdigest()); os.makedirs(o, exist_ok=True)
@@ -94,15 +95,22 @@ def installer():
     alt = os.path.join(Z, "dist", NAME.replace(" ", "-") + "-Setup.exe"); os.path.exists(alt) and os.remove(alt)         # schlägt der Bau fehl, bleibt kein veraltetes Setup liegen
     e = os.path.join(BAU, KENN + "-installer", "release", "fertig.exe"); shutil.copy(os.path.join(os.path.dirname(e), "installer.exe"), e); passt(e); ressourcen(e)
     alle = {r.replace("\\", "/").lower(): (r, p) for r, p in dateien()}; fehlt = [m for m in ("numpy", "scipy", "matplotlib", "build123d", "manifold3d", "trimesh", "pil") if f"python/lib/site-packages/{m}/__init__.py" not in alle and not any(k.startswith(f"python/lib/site-packages/{m}.") for k in alle)]; assert not fehlt, f"Im Python fehlen: {fehlt}"
-    alle = sorted(alle.values(), key=lambda x: (-os.path.getsize(x[1]), x[0])); K = 8; bl = [[0, []] for _ in range(K)]
-    fest = lambda r: r.replace("\\", "/").startswith(("python/", "markt/", "git/")) and not r.endswith(("markt.exe", "markt.dll"))
-    for x in alle: b = bl[0] if not fest(x[0]) else min(bl[1:], key=lambda b: b[0]); b[0] += os.path.getsize(x[1]) + 500; b[1].append(x)
+    alle = sorted(alle.values(), key=lambda x: (-os.path.getsize(x[1]), x[0])); bl = {n: [0, []] for n in ("programm", "libcef", "rest", "py1", "py2", "py3", "py4")}
+    def wohin(r):
+        """Getrennt nach dem, was sich zusammen ändert: Ein Update lädt nur Pakete, die anders geworden sind."""
+        r = r.replace("\\", "/")
+        if r.startswith("python/"): return min(("py1", "py2", "py3", "py4"), key=lambda n: bl[n][0])
+        return "libcef" if r == "markt/libcef.dll" else "rest" if r.startswith(("markt/", "git/")) and not r.endswith(("markt.exe", "markt.dll")) else "programm"
+    for x in alle: b = bl[wohin(x[0])]; b[0] += os.path.getsize(x[1]) + 500; b[1].append(x)
+    bl = list(bl.values())
     for b in bl: b[1].sort(key=lambda x: (os.path.splitext(x[0])[1], x[0]))               # Ähnliches nebeneinander packt besser
     with ProcessPoolExecutor(4) as pool: teile = list(pool.map(gepackt, [b[1] for b in bl]))
     for n in glob.glob(os.path.join(BAU, "pakete", "*")): time.time() - os.path.getmtime(n) > 14 * 86400 and os.remove(n)
-    os.makedirs(os.path.join(Z, "dist"), exist_ok=True); ziel = os.path.join(Z, "dist", NAME.replace(" ", "-") + "-Setup.exe")
-    with open(ziel, "wb") as f, open(e, "rb") as q: f.write(q.read()); [f.write(t) for t in teile]; f.write(struct.pack(f"<{K}QI", *map(len, teile), K) + b"3DSTUDIO")
-    print("Installer:", ziel, os.path.getsize(ziel) >> 20, "MB aus", sum(b[0] for b in bl) >> 20, "MB,", len(alle), "Dateien, SHA-256", hashlib.sha256(open(ziel, "rb").read()).hexdigest())
+    o = os.path.join(Z, "dist"); os.makedirs(o, exist_ok=True); ziel = os.path.join(o, NAME.replace(" ", "-") + "-Setup.exe"); summen = [hashlib.sha256(t).digest() for t in teile]
+    for n in glob.glob(os.path.join(o, "paket-*.xz")): os.remove(n)
+    for h, t in zip(summen, teile): open(os.path.join(o, f"paket-{h.hex()[:16]}.xz"), "wb").write(t)           # diese Dateien gehören mit ins Release, das Setup lädt sie von dort
+    with open(ziel, "wb") as f, open(e, "rb") as q: f.write(q.read()); [f.write(h + struct.pack("<Q", len(t))) for h, t in zip(summen, teile)]; f.write(struct.pack("<I", len(teile)) + b"3DSTUDW2")
+    print("Installer:", ziel, round(os.path.getsize(ziel) / 1e6, 1), "MB, lädt", round(sum(map(len, teile)) / 1e6), "MB in", len(teile), "Paketen", [round(len(t) / 1e6, 1) for t in teile], "für", round(sum(b[0] for b in bl) / 1e6), "MB,", len(alle), "Dateien, SHA-256", hashlib.sha256(open(ziel, "rb").read()).hexdigest())
 
 if __name__ == "__main__":
     s = subprocess.run(["rustc", "--print", "sysroot"], capture_output=True, text=True, check=True).stdout.strip()

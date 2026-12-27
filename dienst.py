@@ -1200,6 +1200,7 @@ def a_einstellungen(q):
         if e["fluss"] not in druckdaten.arten(e["drucker"]): e["fluss"] = "standard"
         if "freigabe" in q: e["freigabe"] = "alle" if q["freigabe"] == "alle" else "fragen"
         if q.get("update") in ("auto", "melden", "aus"): e["update"] = q["update"]
+        if isinstance(q.get("selbst"), bool): e["selbst"] = q["selbst"]
         if q.get("web_sprache") in ("de", "en"): e["web_sprache"] = q["web_sprache"]
         if "rollen" in q: e["rollen"] = filamentliste(q["rollen"], e["drucker"])[:60] or e["rollen"][:1]
         for o in e["ordner"]:

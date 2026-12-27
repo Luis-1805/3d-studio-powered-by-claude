@@ -1,14 +1,15 @@
 [package]
 name = "installer"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2021"
 
 [dependencies]
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "clipboard"] }
 rfd = { version = "0.15", default-features = false }
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 
 [profile.release]
-opt-level = 3
+opt-level = "z"
+codegen-units = 1
 lto = true
 strip = true

@@ -10,9 +10,11 @@ Eine Windows-App in Rust, mit der du 3D-Druck-Teile entwirfst, bearbeitest und v
 
 ## Installieren
 
-1. Setup-Datei unter **Releases** herunterladen und öffnen.
+1. Unter **Releases** die Datei `3D-Studio-…-Setup.exe` herunterladen und öffnen. Sie ist nur wenige MB groß.
 2. Windows warnt eventuell vor einem unbekannten Herausgeber, weil die Datei nicht signiert ist. Vergleiche dann die SHA-256-Prüfsumme mit der im Release: `Get-FileHash <Datei>`.
-3. „Installieren“ wählen. Es braucht keine Adminrechte und etwa 850 MB Platz.
+3. „Installieren“ wählen. Der Installer lädt dann alles Weitere (etwa 200 MB) aus diesem Repo. Es braucht keine Adminrechte und etwa 800 MB Platz.
+
+Die Dateien `paket-….xz` im Release holt sich der Installer selbst. Von Hand brauchst du sie nur für einen PC ohne Internet: Leg sie dort neben die Setup-Datei.
 
 Neue Versionen meldet die App selbst. Unter Einstellungen → Updates kannst du sie auch automatisch installieren lassen.
 
