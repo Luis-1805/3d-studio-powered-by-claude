@@ -900,7 +900,7 @@ dependencies = [
 
 [[package]]
 name = "installer"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "eframe",
  "lzma-rust2",

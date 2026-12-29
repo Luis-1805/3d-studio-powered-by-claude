@@ -16,6 +16,8 @@ Start: Startmenü oder Doppelklick auf `3D Studio Powered by Claude.exe`. Eine e
 - **Claude verbinden:** Der Nutzer meldet sich selbst in Claude Code an (Terminal, `claude`). Das Studio bietet keine Anmeldung an und sieht keine Zugangsdaten. Ein gesetzter `ANTHROPIC_API_KEY` wird genutzt und dann über die API abgerechnet.
 - **Claude in Studio-Projekten:** sieht und ändert das Modell nur über die Werkzeuge in `mcp_studio.py`, ohne Zugriff auf Dateien oder Befehle. Eigenen Python-Code muss der Nutzer jedes Mal erlauben.
 - **Skript-Projekte** (`"art": "code"` in `projekt.json`): Python-Generatoren in `quelle/`, etwa aus Claude Code übernommen. Claude liest und ändert dort Dateien und startet `.py`-Skripte des Projekts ohne Shell, nach Erlaubnis einmal oder dauerhaft für das Projekt (Häkchen in der Projektakte).
+- **Weiterbauen in Skript-Projekten:** „Bearbeiten“ öffnet ein Modell aus dem Skript mit denselben Werkzeugen wie ein normales Projekt. Die Schritte liegen in `aufsatz/<name>.json`, das Skript bleibt unverändert. Nach jedem Neubau gelten sie für die neue Form. Findet ein Schritt seine Kante nicht mehr, meldet er einen Fehler. Exakte Formen (STEP neben der STL) lassen sich runden, fasen und aushöhlen, reine Netze nicht. Claude kann die Schritte lesen, ändern und ins Skript übernehmen.
+- **Maße im Skript:** GROSSGESCHRIEBENE Namen mit reinen Zahlen auf oberster Ebene (`B, T = 40, 30  # Breite, Tiefe`) erscheinen links als Felder. „Neu bauen“ startet die Skripte, die zuletzt die Modelle gebaut haben.
 - **Projektakte** (`info.json`): Kategorie, Status, Beschreibung, Testdrucke mit Ergebnis, Druckdateien, Vorlagen, Fotos, Dokumente, Notizen. Anhänge liegen in `anhang/`.
 - **Ablage** (`_ablage/ablage.json`): Kategorien und Zuordnung der Modelldateien. Rein im Studio, auf der Festplatte wird nichts verschoben. Claude kann ordnen, aber keine Dateien löschen. Die letzte Sortierung lässt sich zurücknehmen.
 - **Claude-Modell und Limit:** Knopf im Eingabefeld (Modell mit Version, Denkaufwand), darunter Sitzungs- und Wochenlimit. Beides liefert das Claude-Programm selbst, ohne eine Nachricht zu verbrauchen.
@@ -59,4 +61,4 @@ Start: Startmenü oder Doppelklick auf `3D Studio Powered by Claude.exe`. Eine e
 | `druckdaten.py` | Druckzeit und Verbrauch je Platte (Bambu Studio im Hintergrund, Ergebnis in `_cache/druck`), Filamentprofile |
 | `update.py` | Sucht, lädt und prüft neue Versionen |
 | `mach3mf.py` | Ruft `make3mf.py` auf und korrigiert mehrfarbige 3MF |
-| `tests/` | `python tests/test_kern.py`, `python tests/test_dienst.py`, `python tests/test_vorschau.py`, `python tests/test_update.py` |
+| `tests/` | `python tests/test_kern.py`, `python tests/test_dienst.py`, `python tests/test_skript.py`, `python tests/test_vorschau.py`, `python tests/test_update.py` |

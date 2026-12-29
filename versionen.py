@@ -26,8 +26,8 @@ def git(d, *a, roh=False):
     if r.returncode: raise GitFehler("Versionskontrolle: " + r.stderr.decode("utf-8", "replace").strip()[:300])
     return r.stdout if roh else r.stdout.decode("utf-8", "replace")
 
-def rev(d):
-    with open(os.path.join(d, "projekt.json"), "rb") as f: return hashlib.sha1(f.read()).hexdigest()[:12]
+def rev(d, p=None):
+    with open(p or os.path.join(d, "projekt.json"), "rb") as f: return hashlib.sha1(f.read()).hexdigest()[:12]
 
 def _anlegen(d):
     if os.path.isdir(os.path.join(d, ".git")): return
@@ -46,7 +46,7 @@ def sichern(d, text=None, wer="Du", erzwingen=False):
         if not ge and not erzwingen: return None
         if not text:
             with open(os.path.join(d, "projekt.json"), encoding="utf-8") as f: neu = json.load(f)
-            text = "Geändert: " + ", ".join(os.path.basename(x) for x in ge[:4]) + (f" und {len(ge) - 4} weitere" if len(ge) > 4 else "") if neu.get("art") == "code" else beschreibe(alt, neu)
+            text = "Geändert: " + ", ".join(f"Bearbeitung „{os.path.basename(x)[:-5]}“" if x.startswith("aufsatz/") and x.endswith(".json") else os.path.basename(x) for x in ge[:4]) + (f" und {len(ge) - 4} weitere" if len(ge) > 4 else "") if neu.get("art") == "code" else beschreibe(alt, neu)
         r = rev(d); git(d, "commit", "-q", "--allow-empty", f"--author={wer} <{'claude' if wer == 'Claude' else 'studio'}@localhost>", "-m", re.sub(r"\s+", " ", text).strip()[:200] or "Änderung", "-m", f"Stand: {r}")
         v = os.path.join(d, "vorschau.png")
         if wer != "Claude" and os.path.exists(v) and os.path.getmtime(v) >= os.path.getmtime(os.path.join(d, "projekt.json")): bild_ablegen(d, r, open(v, "rb").read())
@@ -90,6 +90,8 @@ def hole_quelle(d, i):
     """Setzt den Quellordner eines Skript-Projekts auf einen früheren Stand. Vorher muss gesichert sein."""
     if not re.fullmatch(r"[0-9a-f]{7,40}", str(i)): raise GitFehler("Ungültige Version")
     git(d, "restore", f"--source={i}", "--staged", "--worktree", "--", "quelle")
+    git(d, "rm", "-r", "-q", "-f", "--ignore-unmatch", "--", "aufsatz")          # Bearbeitungen des Nutzers gehören zum selben Stand
+    if git(d, "ls-tree", i, "aufsatz").strip(): git(d, "restore", f"--source={i}", "--staged", "--worktree", "--", "aufsatz")
 
 FELD = {"b": "Breite", "t": "Tiefe", "h": "Höhe", "r": "Radius/Breite", "d": "Durchmesser", "w": "Wand", "op": "Wirkung", "formen": "Skizze", "punkte": "Auswahl", "a": "Abstand", "l": "Länge", "text": "Text", "code": "Code"}
 def beschreibe(alt, neu):

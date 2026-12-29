@@ -1,11 +1,11 @@
-//! Das Fenster des Installers: links ein Würfel, der beim Installieren Schicht für Schicht gedruckt wird, rechts die Schritte
+//! Das Fenster des Installers: links eine Rakete, die beim Installieren Schicht für Schicht gedruckt wird, rechts die Schritte
 use texte::{f, t};
-use crate::{*, stil::{self, farben, knopf}, symbole as sy};
+use crate::{*, druckbild::{self, Druckbild}, stil::{self, farben, knopf}, symbole as sy};
 use eframe::egui::{self, *};
 use std::{path::PathBuf, sync::mpsc::{channel, Receiver}, time::{Duration, Instant}};
 
 pub const GRUND: Color32 = Color32::from_rgb(0x1f, 0x6f, 0x74);
-const SEITEN: [Color32; 3] = [Color32::WHITE, Color32::from_rgb(0xc9, 0xe2, 0xe2), Color32::from_rgb(0x8f, 0xc0, 0xc1)];
+pub const SEITEN: [Color32; 3] = [Color32::WHITE, Color32::from_rgb(0xc9, 0xe2, 0xe2), Color32::from_rgb(0x8f, 0xc0, 0xc1)];
 fn tipps() -> [(&'static str, &'static str, &'static str); 7] { [
     (sy::STIFT, t!("Zeigen statt beschreiben"), t!("Klick im Modell eine Fläche oder Kante an und schreib dazu, was sich ändern soll. Claude weiß dann genau, welche Stelle du meinst.")),
     (sy::BILD, t!("Ein Foto hilft"), t!("Häng im Chat ein Foto oder eine Skizze an. Mit einem Zollstock im Bild kann Claude die Maße abschätzen.")),
@@ -18,7 +18,7 @@ fn tipps() -> [(&'static str, &'static str, &'static str); 7] { [
 #[derive(Clone, Copy, PartialEq)] pub enum Art { Neu, Update, Fragen, Entfernen }
 #[derive(PartialEq)] enum Seite { Start, Arbeit, Fertig, Fehler(String) }
 pub struct Plan { pub art: Art, pub ich: PathBuf, pub ziel: PathBuf, pub da: bool, pub starten: bool }
-struct Fenster { p: Plan, seite: Seite, tisch: bool, rx: Option<Receiver<Result<(), String>>>, t0: Instant, wahl: Option<Receiver<Option<PathBuf>>>, hilfe: Vec<(&'static str, &'static str, bool, &'static str)>, fertig: Option<Instant>, tipp: usize, tipp_um: Instant }
+struct Fenster { p: Plan, seite: Seite, tisch: bool, rx: Option<Receiver<Result<(), String>>>, t0: Instant, wahl: Option<Receiver<Option<PathBuf>>>, hilfe: Vec<(&'static str, &'static str, bool, &'static str)>, fertig: Option<Instant>, tipp: usize, tipp_um: Instant, bild: Druckbild }
 
 fn titel(p: &Plan) -> String { match p.art { Art::Neu if p.da => f!("{NAME} aktualisieren"), Art::Neu => f!("{NAME} installieren"), Art::Update => f!("{NAME} wird aktualisiert"), _ => f!("{NAME} entfernen") } }
 pub fn zeig(p: Plan) -> Result<(), String> {
@@ -26,7 +26,7 @@ pub fn zeig(p: Plan) -> Result<(), String> {
     let v = ViewportBuilder::default().with_title(titel).with_inner_size(g).with_resizable(false).with_maximize_button(false).with_icon(symbol());
     // Für Tests: außerhalb des Bildschirms, ohne Fokus und ohne Eintrag in der Taskleiste
     let v = if std::env::var_os("STUDIO_ABSEITS").is_some() { v.with_position([-20000.0, 0.0]).with_active(false).with_taskbar(false) } else { v };
-    eframe::run_native(NAME, eframe::NativeOptions { viewport: v, centered: std::env::var_os("STUDIO_ABSEITS").is_none(), multisampling: 4, ..Default::default() }, Box::new(move |cc| { stil::richte_ein(&cc.egui_ctx); let sofort = matches!(p.art, Art::Update | Art::Entfernen); let mut f = Fenster { p, seite: Seite::Start, tisch: false, rx: None, t0: Instant::now(), wahl: None, hilfe: vec![], fertig: None, tipp: std::process::id() as usize % 7, tipp_um: Instant::now() }; if sofort { f.los(&cc.egui_ctx) } Ok(Box::new(f)) })).map_err(|e| e.to_string())
+    eframe::run_native(NAME, eframe::NativeOptions { viewport: v, centered: std::env::var_os("STUDIO_ABSEITS").is_none(), multisampling: 4, ..Default::default() }, Box::new(move |cc| { stil::richte_ein(&cc.egui_ctx); let sofort = matches!(p.art, Art::Update | Art::Entfernen); let mut f = Fenster { p, seite: Seite::Start, tisch: false, rx: None, t0: Instant::now(), wahl: None, hilfe: vec![], fertig: None, tipp: std::process::id() as usize % 7, tipp_um: Instant::now(), bild: Druckbild::neu() }; if sofort { f.los(&cc.egui_ctx) } Ok(Box::new(f)) })).map_err(|e| e.to_string())
 }
 fn symbol() -> IconData {
     let n = 64; let mut b = vec![0u8; n * n * 4]; let q = |l: &[(f32, f32); 4], x: f32, y: f32| (0..4).all(|i| { let (a, b) = (l[i], l[(i + 1) % 4]); (b.0 - a.0) * (y - a.1) - (b.1 - a.1) * (x - a.0) >= 0.0 });
@@ -34,22 +34,16 @@ fn symbol() -> IconData {
     for i in 0..n * n { let (x, y) = (((i % n) as f32 + 0.5) / n as f32, ((i / n) as f32 + 0.5) / n as f32); let d = |v: f32| (0.2 - v.min(1.0 - v)).max(0.0); if d(x).hypot(d(y)) > 0.2 { continue } let c = f.iter().find(|(l, _)| q(l, x, y)).map_or(GRUND, |x| x.1); b[i * 4..i * 4 + 4].copy_from_slice(&c.to_array()) }
     IconData { rgba: b, width: n as u32, height: n as u32 }
 }
-/// Würfel auf dem Druckbett, bis zur Höhe `p` (0 bis 1) gedruckt, mit Düse darüber
-fn wuerfel(pa: &Painter, r: Rect, p: f32, zeit: f32, druckt: bool) {
-    let k = (r.width() * 0.29).min(r.height() * 0.2); let m = pos2(r.center().x, r.top() + r.height() * 0.60); let iso = |x: f32, y: f32, z: f32| pos2(m.x + (x - y) * k * 0.866, m.y + (x + y) * k * 0.5 - z * k * 1.12);
+/// Rakete auf dem Druckbett, bis zur Höhe `p` (0 bis 1) gedruckt, mit Düse darüber
+fn druck(bild: &mut Druckbild, pa: &Painter, r: Rect, p: f32, druckt: bool) {
+    let k = (r.width() * 0.29).min(r.height() * 0.2); let m = pos2(r.center().x, r.top() + r.height() * 0.70); let iso = |x: f32, y: f32, z: f32| pos2(m.x + (x - y) * k * 0.866, m.y + (x + y) * k * 0.5 - z * k * 1.12);
     let hell = |a: u8| Color32::from_white_alpha(a); let viereck = |l: [Pos2; 4], c: Color32| { pa.add(Shape::convex_polygon(l.to_vec(), c, Stroke::NONE)); };
     // Druckbett mit Raster
     let b = 1.62; viereck([iso(-b, -b, 0.0), iso(b, -b, 0.0), iso(b, b, 0.0), iso(-b, b, 0.0)], Color32::from_black_alpha(46)); for i in 0..=8 { let v = -b + 2.0 * b * i as f32 / 8.0; let s = Stroke::new(1.0, hell(if i % 4 == 0 { 60 } else { 26 })); pa.line_segment([iso(v, -b, 0.0), iso(v, b, 0.0)], s); pa.line_segment([iso(-b, v, 0.0), iso(b, v, 0.0)], s); }
-    // Umriss des fertigen Würfels
-    let h = 1.72; for (a, c) in [((-0.86, 0.86), (0.86, 0.86)), ((0.86, 0.86), (0.86, -0.86)), ((0.86, -0.86), (-0.86, -0.86)), ((-0.86, -0.86), (-0.86, 0.86))] { pa.extend(Shape::dashed_line(&[iso(a.0, a.1, h), iso(c.0, c.1, h)], Stroke::new(1.0, hell(90)), 5.0, 5.0)); pa.extend(Shape::dashed_line(&[iso(a.0, a.1, 0.0), iso(a.0, a.1, h)], Stroke::new(1.0, hell(60)), 5.0, 5.0)); }
-    let n = 26.0; let schicht = (p * n).floor() / n; let z = h * schicht; let e = 0.86;
-    if schicht > 0.0 {
-        viereck([iso(-e, e, z), iso(e, e, z), iso(e, e, 0.0), iso(-e, e, 0.0)], SEITEN[1]); viereck([iso(e, e, z), iso(e, -e, z), iso(e, -e, 0.0), iso(e, e, 0.0)], SEITEN[2]); viereck([iso(-e, -e, z), iso(e, -e, z), iso(e, e, z), iso(-e, e, z)], SEITEN[0]);
-        for i in 1..(schicht * n) as i32 { let z = h * i as f32 / n; pa.line(vec![iso(-e, e, z), iso(e, e, z), iso(e, -e, z)], Stroke::new(0.8, GRUND.gamma_multiply(0.16))); }
-    }
+    let mm = 2.35 / druckbild::HOCH; let z = Druckbild::schicht(p); bild.zeig(pa, r, m, k * mm, z);
     if druckt && p < 0.999 {
-        // Die Düse fährt Bahnen über die oberste Schicht
-        let u = (zeit * 0.8).fract() * 2.0; let x = if u < 1.0 { -e + 2.0 * e * u } else { e - 2.0 * e * (u - 1.0) }; let y = -e + 2.0 * e * (p * n).fract(); let q = iso(x, y, z); if schicht < 1.0 { let a = iso(-e, y, z); pa.line_segment([a, iso(e, y, z)], Stroke::new(2.5, SEITEN[1])); }
+        // Die Düse fährt die Bahnen der Schicht, die gerade entsteht
+        let Some((a, q)) = bild.bahn(z, (pa.ctx().input(|i| i.time) as f32 * 0.35).fract()) else { return }; let iso = |c: [f32; 2]| iso(c[0] * mm, c[1] * mm, z * mm); let (a, q) = (iso(a), iso(q)); pa.line_segment([a, q], Stroke::new(2.5, SEITEN[1]));
         let g = k * 0.17; viereck([q + vec2(-g * 0.28, 0.0) - vec2(0.0, 2.0), q + vec2(-g, -g * 1.1), q + vec2(g, -g * 1.1), q + vec2(g * 0.28, -2.0)], Color32::from_rgb(0xe8, 0xc4, 0x6a)); pa.rect_filled(Rect::from_min_max(q + vec2(-g * 1.15, -g * 3.0), q + vec2(g * 1.15, -g * 1.1)), 3.0, Color32::from_rgb(0x2b, 0x2a, 0x28)); pa.circle_filled(q - vec2(0.0, g * 2.05), g * 0.3, SEITEN[1]);
     }
 }
@@ -61,10 +55,10 @@ impl Fenster {
     /// Vor dem Auspacken ist am alten Studio noch nichts verändert. Nach einem abgebrochenen oder gescheiterten Update soll es wieder da sein
     fn abbruch(&self, ctx: &Context) { frei(); if self.p.art == Art::Update && !BAUT.load(Relaxed) && (self.p.starten || soll_starten()) { self.starte_app() } ctx.send_viewport_cmd(ViewportCommand::Close) }
     fn starte_app(&self) { let _ = Command::new(self.p.ziel.join(EXE)).current_dir(&self.p.ziel).spawn(); }
-    fn links(&self, ui: &mut Ui, t: f32) {
+    fn links(&mut self, ui: &mut Ui, t: f32) {
         let r = ui.max_rect(); let p = ui.painter().clone(); p.rect_filled(r, 0.0, GRUND); let anteil = anteil();
         let (stand, druckt) = match (&self.seite, self.p.art) { (Seite::Fertig, Art::Entfernen) => (0.0, false), (Seite::Fertig, _) => (1.0, false), (_, Art::Fragen | Art::Entfernen) => (1.0 - (t * 0.25).min(1.0) * if self.seite == Seite::Arbeit { 1.0 } else { 0.0 }, false), (Seite::Arbeit, _) => (anteil.clamp(0.0, 1.0), true), (Seite::Fehler(_), _) => (0.35, false), _ => { let u = (t / 9.0).fract(); ((u * 1.25).min(1.0), true) } };
-        let hoch = r.height() - 96.0; wuerfel(&p, Rect::from_min_size(r.min + vec2(0.0, 6.0), vec2(r.width(), hoch)), stand, t, druckt); let y = r.bottom() - 74.0; p.text(pos2(r.left() + 28.0, y), Align2::LEFT_CENTER, "3D Studio", stil::serifen(27.0), Color32::WHITE); p.text(pos2(r.left() + 28.0, y + 27.0), Align2::LEFT_CENTER, NAME.trim_start_matches("3D Studio "), stil::normal(14.0), Color32::from_white_alpha(225)); p.text(pos2(r.right() - 24.0, y + 27.0), Align2::RIGHT_CENTER, f!("Version {VERSION}"), stil::normal(12.5), Color32::from_white_alpha(190));
+        let hoch = r.height() - 96.0; druck(&mut self.bild, &p, Rect::from_min_size(r.min + vec2(0.0, 6.0), vec2(r.width(), hoch)), stand, druckt); let y = r.bottom() - 74.0; p.text(pos2(r.left() + 28.0, y), Align2::LEFT_CENTER, "3D Studio", stil::serifen(27.0), Color32::WHITE); p.text(pos2(r.left() + 28.0, y + 27.0), Align2::LEFT_CENTER, NAME.trim_start_matches("3D Studio "), stil::normal(14.0), Color32::from_white_alpha(225)); p.text(pos2(r.right() - 24.0, y + 27.0), Align2::RIGHT_CENTER, f!("Version {VERSION}"), stil::normal(12.5), Color32::from_white_alpha(190));
         // Sprache wählen, gilt danach auch für das Studio
         if self.seite != Seite::Start { return } let mut x = r.left() + 28.0;
         for (en, n) in [(false, "Deutsch"), (true, "English")] {

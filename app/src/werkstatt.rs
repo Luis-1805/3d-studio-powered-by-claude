@@ -13,6 +13,7 @@ pub type Tat = Box<dyn FnOnce(&mut Studio)>;
     pub laeuft: Option<Instant>, pub nochmal: bool, pub passt: bool, pub dreckig: bool, pub sichern_um: Option<Instant>, pub sichert: bool, pub bild_alt: bool, pub status: String, pub merk: Option<(Instant, Id)>, pub reiter: Reiter, pub code_text: Option<(String, String)>, pub param_neu: Option<usize>, pub param_name: Option<(usize, String)>, pub schritt_name: Option<(String, String)>,
     pub mw: Value, /** Zweck, Druckversion und Vorlage */ pub paar: Value, pub akte: Value, pub code: Value, pub lauf: u64,
     pub vor: crate::vorschau::Vor, pub datei: crate::druck::DateiStand, pub entwurf: Value, pub zurueck: Option<String>, pub entwurf_alt: Value,
+    /** Offene Bearbeitung eines Skript-Projekts */ pub auf: String, /** und die, zu der die Druckplattenansicht zurückführt */ pub auf_alt: String, pub masse: Value, pub mass_merk: Option<(String, String)>, pub baut: bool,
 }
 #[derive(Clone, Copy, PartialEq)] pub enum TeilTat { Umbenennen, Nur, Alle, Loeschen }
 pub fn text(v: &Value) -> String { v.as_str().map(str::to_owned).unwrap_or_else(|| if v.is_null() { String::new() } else { v.to_string() }) }
@@ -54,15 +55,15 @@ impl Studio {
     pub fn sichere_dann(&mut self, f: impl FnOnce(&mut Studio) + 'static) {
         if self.w.sichert { self.nach_sichern.push(Box::new(f)); return } let Some(id) = self.id.clone() else { return f(self) }; if self.doc.is_null() || !self.w.dreckig && !self.w.bild_alt { return f(self) }
         self.nach_sichern.push(Box::new(f)); self.w.sichert = true; self.w.dreckig = false; self.w.sichern_um = None; let mit = !self.a.koerper.is_empty() && self.w.laeuft.is_none(); self.w.bild_alt = !mit && !self.a.koerper.is_empty();
-        let png = if mit { self.gl.clone().and_then(|g| self.a.bild(&g)).map(|b| { use base64::Engine; base64::engine::general_purpose::STANDARD.encode(b) }) } else { None };
-        self.d.ruf("speichern", json!({"id": id, "doc": self.doc, "basis": self.w.rev, "png": png}), move |st, r| {
+        let png = if mit && self.w.auf.is_empty() { self.gl.clone().and_then(|g| self.a.bild(&g)).map(|b| { use base64::Engine; base64::engine::general_purpose::STANDARD.encode(b) }) } else { None };
+        self.d.ruf("speichern", json!({"id": id, "auf": self.w.auf, "doc": self.doc, "basis": self.w.rev, "png": png}), move |st, r| {
             st.w.sichert = false; match r { Ok(r) => if st.id.as_deref() == Some(&id) { if r["konflikt"] == true { st.neuer_stand(true) } else { st.w.rev = r["rev"].clone() } if !st.w.dreckig { st.w.status = t!("Gespeichert").into() } } Err(e) => { st.w.dreckig = true; st.w.sichern_um = Some(Instant::now() + Duration::from_secs(8)); st.w.status = t!("Nicht gespeichert").into(); st.fehler(f!("Speichern fehlgeschlagen: {e}")) } }
             for f in std::mem::take(&mut st.nach_sichern) { f(st) }
         })
     }
     /// Claude hat das Projekt geändert: neuen Stand holen, der alte bleibt über Strg+Z erreichbar
-    pub fn neuer_stand(&mut self, konflikt: bool) { let Some(id) = self.id.clone() else { return }; self.api("laden", json!({"id": id}), move |st, mut r| {
-        if st.id.as_deref() != Some(&id) || st.doc.is_null() || r["rev"] == st.w.rev { return } st.w.dreckig = false; st.w.sichern_um = None; let neu = r["doc"].take(); if neu != st.doc { let alt = std::mem::replace(&mut st.doc, neu); st.w.undo.push(alt); st.w.redo.clear() } if st.a.koerper.is_empty() { st.w.passt = true }
+    pub fn neuer_stand(&mut self, konflikt: bool) { let Some(id) = self.id.clone() else { return }; let auf = self.w.auf.clone(); self.api("laden", json!({"id": id, "auf": auf}), move |st, mut r| {
+        if st.id.as_deref() != Some(&id) || st.doc.is_null() || st.w.auf != auf { return } if r["rev"] == st.w.rev { if !auf.is_empty() { st.rechne_neu() } return } st.w.dreckig = false; st.w.sichern_um = None; let neu = r["doc"].take(); if neu != st.doc { let alt = std::mem::replace(&mut st.doc, neu); st.w.undo.push(alt); st.w.redo.clear() } if st.a.koerper.is_empty() { st.w.passt = true }
         st.w.rev = r["rev"].take(); st.w.bild_alt = true; st.w.merk = None; st.basis = st.doc.clone(); st.aktiv_pruefen(); st.a.wahl.clear(); st.w.status = t!("Gespeichert").into(); st.rechne_neu(); if konflikt { st.melde(t!("Claude hat gleichzeitig etwas geändert und das gilt jetzt. Strg+Z bringt deinen Stand zurück.")) }
     }) }
     fn aktiv_pruefen(&mut self) { if self.w.aktiv.as_ref().is_some_and(|a| self.schritt(a).is_none()) { self.w.aktiv = None } }
@@ -138,13 +139,13 @@ impl Studio {
     pub fn links(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing = vec2(6.0, 4.0); self.vor_reiter(ui); if self.w.vor.an && self.id.is_some() && self.w.zurueck.is_none() { return self.vor_liste(ui) }
         if self.hat_doc() {
-            let an = self.selbst(); block(ui, |ui| { let b = ui.available_width(); if knopf(sy::STIFT, t!("Selbst bauen")).an(an).breit(b).titel(if an { t!("Werkzeuge und Bauschritte wieder wegräumen") } else { t!("Werkzeuge zum Zeichnen und Bauen und die einzelnen Bauschritte zeigen") }).zeig(ui).clicked() { self.selbst_setzen(!an) } });
+            let auf = self.hat_auf(); let an = self.selbst(); if auf { self.auf_block(ui) } else { block(ui, |ui| { let b = ui.available_width(); if knopf(sy::STIFT, t!("Selbst bauen")).an(an).breit(b).titel(if an { t!("Werkzeuge und Bauschritte wieder wegräumen") } else { t!("Werkzeuge zum Zeichnen und Bauen und die einzelnen Bauschritte zeigen") }).zeig(ui).clicked() { self.selbst_setzen(!an) } }) }
             // Steckt ein Bauschritt fest, muss man ihn auch ohne die Werkzeuge finden
             let fest = self.w.erg["fehler"].as_object().is_some_and(|f| !f.is_empty()); if an || !liste(&self.doc, "params").is_empty() { block(ui, |ui| self.params(ui)) } if an || fest { block(ui, |ui| self.schrittliste(ui)) } self.teileliste(ui); self.druck_block(ui)
-        } else if self.datei.is_object() { self.druck_block(ui); self.teileliste(ui) } if self.ist_code() { self.code_links(ui) }
+        } else if self.datei.is_object() { self.druck_block(ui); self.teileliste(ui) } if self.ist_code() && self.w.zurueck.is_none() { self.code_links(ui) }
     }
     /// Bauwerkzeuge und Schritte sind nur zu sehen, wenn der Nutzer selbst bauen will
-    pub fn selbst(&self) -> bool { self.bib["selbst"] == true }
+    pub fn selbst(&self) -> bool { self.bib["selbst"] == true || self.hat_auf() }
     pub fn selbst_setzen(&mut self, an: bool) { self.bib["selbst"] = json!(an); if !an { self.w.aktiv = None; self.a.greifer = None; self.rechne_neu() } self.api("einstellungen", json!({"selbst": an}), |_, _| {}) }
     fn params(&mut self, ui: &mut Ui) {
         let an = self.selbst(); let f = farben(ui.ctx()); let mut plus_ = false; ui.horizontal(|ui| { stil::h2(ui, t!("Parameter")); if an { stil::rechts(ui, |ui| plus_ = nur(sy::PLUS, t!("Parameter hinzufügen")).klein().zeig(ui).clicked()) } }); let we = self.werte().clone(); let pf = self.w.erg["paramfehler"].clone(); let n = liste(&self.doc, "params").len();

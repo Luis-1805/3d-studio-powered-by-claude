@@ -42,7 +42,7 @@ impl Studio {
     }
     fn vor_sicht(&mut self) { let v = &mut self.w.vor; if let Some(a) = &mut v.a { let mut k = std::mem::take(&mut a.koerper); for k in &mut k { k.sichtbar = !v.aus.contains(&k.info["nr"].as_u64().unwrap_or(0)) } a.setze(k) } }
     /// Je Bild: Hat sich das Modell geändert, wächst die offene Vorschau mit
-    pub fn vor_takt(&mut self) { let v = &self.w.vor; if v.an && v.a.is_some() && !v.laedt && self.hat_doc() && !self.w.dreckig && !self.w.sichert && v.rev != self.w.rev { let i = v.id.clone(); self.vor_zeig(&i) } }
+    pub fn vor_takt(&mut self) { let v = &self.w.vor; if v.an && v.a.is_some() && !v.laedt && self.hat_doc() && !self.ist_code() && !self.w.dreckig && !self.w.sichert && v.rev != self.w.rev { let i = v.id.clone(); self.vor_zeig(&i) } }
     pub fn vor_neu(&mut self) { if self.w.vor.an && !self.w.vor.id.is_empty() { let i = self.w.vor.id.clone(); self.vor_zeig(&i) } else { self.w.vor.id.clear(); self.w.vor.a = None } }
     pub fn vor_liste(&mut self, ui: &mut Ui) {
         let f = farben(ui.ctx()); let l = self.w.vor.liste.clone();

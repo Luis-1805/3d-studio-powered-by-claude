@@ -1,5 +1,29 @@
 [
 [
+"Die Form hat sich geändert, eine der gewählten Kanten gibt es nicht mehr. Bitte neu auswählen oder den Schritt löschen",
+"The shape has changed and one of the selected edges no longer exists. Please select again or delete the step"
+],
+[
+"Die Form hat sich geändert, eine der gewählten Flächen gibt es nicht mehr. Bitte neu auswählen oder den Schritt löschen",
+"The shape has changed and one of the selected faces no longer exists. Please select again or delete the step"
+],
+[
+"Das Teil „{}“ gibt es in {} nicht mehr",
+"The part “{}” no longer exists in {}"
+],
+[
+"Das Maß „{}“ gibt es im Skript nicht mehr",
+"The dimension “{}” no longer exists in the script"
+],
+[
+"Bearbeitung „{}“ gelöscht",
+"Edit “{}” deleted"
+],
+[
+"Bearbeitung „{}“",
+"Edit “{}”"
+],
+[
 "„{}“ hat Löcher im Netz und lässt sich nicht bearbeiten, nur ansehen. In Bambu Studio „Modell reparieren“ hilft oft",
 "“{}” has holes in its mesh and can only be viewed, not edited. “Fix model” in Bambu Studio often helps"
 ],

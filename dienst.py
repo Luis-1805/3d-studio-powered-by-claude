@@ -8,7 +8,7 @@ if not all(map(importlib.util.find_spec, ("scipy", "pyparsing", "packaging", "ma
 import argparse, base64, ctypes, datetime, hashlib, html, json, mimetypes, multiprocessing as mp, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, traceback, webbrowser, zipfile, hmac
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
-import orte, akte, claude_chat, druckdaten, netzdatei, versionen, bearbeite3mf, update
+import orte, akte, claude_chat, druckdaten, netzdatei, versionen, bearbeite3mf, update, skriptmass
 
 HIER = os.path.dirname(os.path.abspath(__file__)); HEIM = os.path.expanduser("~"); WERKZEUG = orte.WERKZEUG; os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [os.environ.get("PYTHONPATH"), WERKZEUG]))   # auch Skripte der Projekte finden modell.py und cad.py
 DATEN = os.path.abspath((sys.argv[sys.argv.index("--daten") + 1] if "--daten" in sys.argv else None) or os.path.join(HEIM, "Documents", "3D Studio"))
@@ -177,7 +177,13 @@ def a_netz(q):
 
 # ---------- Projekte ----------
 psperre, schmutzig = threading.RLock(), {}                                  # schmutzig: Projekt -> Zeit der letzten Änderung des Nutzers
-def pdatei(i): return os.path.join(projekt(i), "projekt.json")
+def pdatei(i, a=None):
+    """projekt.json oder bei Skript-Projekten die Bearbeitung a (aufsatz/<a>.json)."""
+    if not a: return os.path.join(projekt(i), "projekt.json")
+    p = os.path.join(projekt(i), "aufsatz", str(a) + ".json")
+    if not re.fullmatch(r"[\w\-]{1,60}", str(a)) or not os.path.exists(p): raise Fehler("Diese Bearbeitung gibt es nicht mehr")
+    return p
+def stand_von(i, a=None): return versionen.rev(projekt(i), pdatei(i, a))
 def ruhig(i):
     if i in claude_chat.LAUF: raise Fehler("Claude arbeitet gerade an diesem Projekt. Bitte zuerst anhalten")
 def sichern(i, text=None, wer="Du", erzwingen=False):
@@ -225,7 +231,7 @@ def filament_nr(doc, farbe, profil=None):
     F = doc["filamente"]; profil = profil or (F[0]["profil"] if F else einst()["rollen"][0]["profil"]); n = next((i for i, x in enumerate(F) if x["farbe"].upper() == farbe.upper() and x["profil"] == profil), None)
     if n is None: F.append({"profil": profil, "farbe": farbe.upper()}); n = len(F) - 1
     return n + 1
-def doc_lies(i): return filamente_in(lies(pdatei(i)))
+def doc_lies(i, a=None): return filamente_in(lies(pdatei(i, a)))
 def a_filamente(q):
     """Alle Sorten, die Bambu Studio für den Drucker kennt, mit den Farben von Bambu Lab, dazu die eigenen Rollen."""
     d = q.get("drucker") or geraet(q.get("id"))[0]; N = druckdaten.farbnamen()
@@ -292,16 +298,18 @@ def a_neu(q):
         n = frei(q["name"]); doc = {"name": n, "params": [], "schritte": [], "filamente": [], "filament": {}, **{k: v for k, v in (q.get("doc") or {}).items() if k in ("params", "schritte", "farben", "filamente", "filament")}}; filamente_in(doc)
         schreib(os.path.join(DATEN, n, "projekt.json"), doc); sichern(n); akte.setze(projekt(n), {k: q[k] for k in ("kategorie", "beschreibung", "zweck") if q.get(k)}); return {"id": n, "doc": doc, "rev": versionen.rev(projekt(n))}
 def a_laden(q):
+    if q.get("auf"):
+        with psperre: return {"id": q["id"], "auf": q["auf"], "doc": doc_lies(q["id"], q["auf"]), "rev": stand_von(q["id"], q["auf"])}
     with psperre: f = pdatei(q["id"]); return {**paar(os.path.dirname(f)), "id": q["id"], "doc": filamente_in(lies(f)), "rev": versionen.rev(os.path.dirname(f)), "bild": os.path.exists(os.path.join(os.path.dirname(f), "vorschau.png")), "mw": mw_karte(os.path.dirname(f))}
 def a_speichern(q):
-    d = projekt(q["id"]); doc = q["doc"]; f = os.path.join(d, "projekt.json")
+    d = projekt(q["id"]); doc = q["doc"]; a = q.get("auf"); f = pdatei(q["id"], a)
     if not isinstance(doc.get("schritte"), list): raise Fehler("Unvollständiges Projekt, nicht gespeichert")
     with psperre:
-        r = versionen.rev(d); gleich = lies(f) == doc
+        r = stand_von(q["id"], a); gleich = lies(f) == doc
         if not gleich:
             if q.get("basis") and q["basis"] != r: return {"konflikt": True}
-            schreib(f, doc); schmutzig[q["id"]] = time.time(); r = versionen.rev(d)
-        if q.get("png"):
+            schreib(f, doc); schmutzig[q["id"]] = time.time(); r = stand_von(q["id"], a)
+        if q.get("png") and not a:
             png = base64.b64decode(q["png"].split(",")[-1]); schreib(os.path.join(d, "vorschau.png"), png)
             if versionen.kopf(d) == r: versionen.bild_ablegen(d, r, png)
     return {"rev": r}
@@ -405,26 +413,26 @@ def a_freigeben(q):
     f = FREI.get(str(q["nr"]))
     if f: f["ja"] = q.get("ja") is True; f["immer"] = f["ja"] and q.get("immer") is True; f["da"].set()
     return {}
-def ki_schreibe(i, mach, text):
+def ki_schreibe(i, mach, text, a=None):
     for _ in range(4):
-        with psperre: sichern(i); alt = doc_lies(i); basis = versionen.rev(projekt(i))
+        with psperre: sichern(i); alt = doc_lies(i, a); basis = stand_von(i, a)
         doc = mach(json.loads(json.dumps(alt))); freigabe(i, codes(doc) - codes(alt)); vor = rechne(i, alt); r = rechne(i, doc)
         f = {**{k: v for k, v in r["fehler"].items() if k not in vor["fehler"]}, **{k: v for k, v in r["paramfehler"].items() if k not in vor["paramfehler"]}}
         if f: raise Fehler("Nicht übernommen, das Projekt ist unverändert. " + "; ".join(f"{k}: {v}" for k, v in f.items()))
         with psperre:
-            if versionen.rev(projekt(i)) != basis: continue                 # der Nutzer hat inzwischen selbst etwas geändert: darauf neu anwenden
-            schreib(pdatei(i), r["doc"]); sichern(i, text, "Claude")
+            if stand_von(i, a) != basis: continue                 # der Nutzer hat inzwischen selbst etwas geändert: darauf neu anwenden
+            schreib(pdatei(i, a), r["doc"]); sichern(i, text, "Claude")
         melde_alle({"art": "projekt", "id": i}); return kurz(r)
     raise Fehler("Das Projekt wird gerade vom Nutzer geändert. Bitte neu lesen und noch einmal versuchen")
 def a_ki_lesen(q):
-    doc = doc_lies(q["id"]); r = rechne(q["id"], doc); d = r["doc"]
+    doc = doc_lies(q["id"], q.get("auf")); r = rechne(q["id"], doc); d = r["doc"]
     return {"name": d["name"], "params": [{**p, **({"ergibt": r["werte"][p["name"]]} if p["name"] in r["werte"] else {})} for p in d["params"]], "schritte": [{k: v for k, v in s.items() if k != "aktiv" or not v} for s in d["schritte"]], "filamente": [{"nr": n + 1, **f} for n, f in enumerate(d.get("filamente", []))], "filament": d.get("filament", {}), **kurz(r)}
-def a_ki_aendern(q): return {"uebernommen": True, **ki_schreibe(q["id"], lambda d: wende_an(d, q, geraet(q["id"])[0]), str(q.get("notiz") or "Änderung"))}
-def a_ki_ansehen(q): return KERN("ansicht", {**q, "doc": doc_lies(q["id"]), "ordner": projekt(q["id"])}, 120)
-def a_ki_geometrie(q): return KERN("geometrie", {**q, "doc": doc_lies(q["id"]), "ordner": projekt(q["id"])}, 60)
-def material(q): D = {} if ist_code(q["id"]) else doc_lies(q["id"]); return druckdaten.typ(D["filamente"][0]["profil"], geraet(q["id"])[0]) if D.get("filamente") else einst()["material"]
+def a_ki_aendern(q): return {"uebernommen": True, **ki_schreibe(q["id"], lambda d: wende_an(d, q, geraet(q["id"])[0]), str(q.get("notiz") or "Änderung"), q.get("auf"))}
+def a_ki_ansehen(q): return KERN("ansicht", {**q, "doc": doc_lies(q["id"], q.get("auf")), "ordner": projekt(q["id"])}, 120)
+def a_ki_geometrie(q): return KERN("geometrie", {**q, "doc": doc_lies(q["id"], q.get("auf")), "ordner": projekt(q["id"])}, 60)
+def material(q): D = {} if ist_code(q["id"]) and not q.get("auf") else doc_lies(q["id"], q.get("auf")); return druckdaten.typ(D["filamente"][0]["profil"], geraet(q["id"])[0]) if D.get("filamente") else einst()["material"]
 def a_ki_pruefen(q):
-    r = KERN("pruefen", {"doc": doc_lies(q["id"]), "ordner": projekt(q["id"]), "material": material(q), **raum()}, 180)
+    r = KERN("pruefen", {"doc": doc_lies(q["id"], q.get("auf")), "ordner": projekt(q["id"]), "material": material(q), **raum()}, 180)
     for k in r["koerper"]: k["lagen"] = k["lagen"][:3]
     return r
 def a_ki_version(q): v = versionen.lade(projekt(q["id"]), q["version"]); return {"geladen": True, **ki_schreibe(q["id"], lambda d: {**v, "name": d["name"]}, "Früheren Stand geladen: " + next((x["text"] for x in versionen.liste(projekt(q["id"])) if x["id"].startswith(q["version"])), q["version"]))}
@@ -443,8 +451,8 @@ def a_ki_import(q):
         return wende_an(d, {"schritte": [{"tu": "hinzufuegen", "id": k, "typ": "import", "name": t["name"], "p": {"datei": i["datei"], "teil": "" if ein else str(j)}} for j, (k, t) in enumerate(zip(ids, teile))]})
     return ki_schreibe(q["id"], mach, "Importiert: " + os.path.basename(i["datei"]))
 def a_ki_export(q):
-    doc = doc_lies(q["id"]); r = rechne(q["id"], doc)
-    e = a_export({"id": q["id"], "doc": doc, "mf3": True, "testdruck": q.get("testdruck"), "titel": q.get("titel"), "zusammen": q.get("zusammen"), "koerper": [{"id": k["id"], "lage": "x+y+z" if q.get("lage") == "gebaut" else "auto"} for k in r["koerper"]]})
+    doc = doc_lies(q["id"], q.get("auf")); r = rechne(q["id"], doc)
+    e = a_export({"id": q["id"], "auf": q.get("auf"), "doc": doc, "mf3": True, "testdruck": q.get("testdruck"), "titel": q.get("titel"), "zusammen": q.get("zusammen"), "koerper": [{"id": k["id"], "lage": "x+y+z" if q.get("lage") == "gebaut" else "auto"} for k in r["koerper"]]})
     try: s = a_slicen({"pfad": e["mf3"], "platten": e["platten"]})["platten"]
     except Fehler as x: s = str(x)
     return {"ordner": e["ordner"], "dateien": [os.path.basename(d) for d in e["dateien"]], "hinweise": e["hinweise"], "slicen": s}
@@ -469,7 +477,7 @@ def a_dateien(q):
             if e in ENDUNG or e in DOKU: s = os.stat(p); out.append({"pfad": p, "rel": os.path.relpath(p, w).replace("\\", "/"), "name": f, "typ": e[1:], "zeit": s.st_mtime, "gr": s.st_size, "teil": e == ".stl" and (mf or f.endswith("_vorschau.stl") or os.path.basename(o) == "stl"), "doku": e in DOKU})
     out.sort(key=lambda d: -d["zeit"])
     if q.get("start"): einteilen(projekt(q["id"]), out)
-    return {"dateien": out, "start": haupt(projekt(q["id"])) if q.get("start") and mw_karte(projekt(q["id"])) else ""}
+    return {"bearbeitungen": bearbeitungen(q["id"]), "dateien": out, "start": haupt(projekt(q["id"])) if q.get("start") and mw_karte(projekt(q["id"])) else ""}
 def einteilen(d, L):
     """Fach je Modelldatei: modell (aktuell), test (offen oder neuester Testdruck), vorlage oder alt (gehört zu einer früheren Version). Setzt fach und version."""
     i = akte.info(d); w = os.path.join(d, "quelle"); M = sorted(((v["zeit"], v["marke"]["nr"]) for v in akte.verlauf(d) if "marke" in v)); punkt = any("." in n for _, n in M); fest = i.get("fach") or {}
@@ -532,6 +540,13 @@ def a_modell_umbenennen(q):
             if x["datei"] and os.path.normcase(os.path.realpath(os.path.join(d, x["datei"]))) == os.path.normcase(p): akte.eintrag(d, {"id": x["id"], "datei": z}, akte_datei(d))
         j = akte.info(d)
         if rel(p) in (j.get("fach") or {}): j["fach"][rel(z)] = j["fach"].pop(rel(p)); akte._schreib(os.path.join(d, "info.json"), j)
+    with psperre:                                                             # Bearbeitungen hängen an der Datei
+        for b in bearbeitungen(i):
+            x = lies(pdatei(i, b["id"])); hin = {"quelle/" + rel(p): "quelle/" + rel(z)}; neu = json.loads(json.dumps(x))
+            if x.get("quelle") == rel(p): neu["quelle"] = rel(z)
+            for s in neu["schritte"]:
+                if s["typ"] == "import": s["p"]["datei"] = hin.get(s["p"].get("datei"), s["p"].get("datei"))
+            if neu != x: schreib(pdatei(i, b["id"]), neu); schmutzig[i] = time.time()
     akte_neu(i); return {"pfad": z}
 def a_datei_umbenennen(q):
     """Einzelne Datei der Übersicht umbenennen. Einordnung und Favorit ziehen mit."""
@@ -562,6 +577,7 @@ def a_modell_entfernen(q):
                 if f.lower().endswith((".py", ".json")):
                     with open(os.path.join(o, f), encoding="utf-8", errors="ignore") as h: t = h.read().lower()
                     if any(x in t for x in n): S.add(os.path.relpath(os.path.join(o, f), w).replace("\\", "/"))
+        S |= {f"Bearbeitung „{b['name']}“" for b in bearbeitungen(i) if any(b["quelle"].lower() == os.path.relpath(p, os.path.realpath(w)).replace("\\", "/").lower() for p in P)}
         return {"skripte": sorted(S)}
     ruhig(i); ok, nicht = [], []
     for p in P:
@@ -589,25 +605,162 @@ def code_zurueck(i, v, wer):
     d = projekt(i); t = next((x for x in akte.verlauf(d) if x["id"].startswith(v)), None)
     if not t: raise Fehler("Die Version gibt es nicht")
     with psperre: versionen.hole_quelle(d, t["id"]); m = t.get("marke"); sichern(i, "Zurück zu " + (f"{m['nr']} – {m['titel']}" if m else t["text"]), wer, True)
-    melde_alle({"art": "projekt", "id": i}); return {"geladen": True, "hinweis": "Skripte und Notizen sind zurückgesetzt. Druckdateien entstehen erst beim nächsten Bauen neu"}
-def a_ki_skript(q):
-    """Startet ein Python-Skript des Projekts ohne Shell. Der Nutzer erlaubt das einmal oder dauerhaft je Projekt."""
-    i = q["id"]; w = quelle(i); s = str(q["skript"]).replace("\\", "/"); arg = [str(x) for x in q.get("argumente") or []][:40]; ordner = in_quelle(i, q.get("ordner") or ".")
-    dr, fl = geraet(i); fest = bool(akte.info(projekt(i)).get("duese"))
+    melde_alle({"art": "projekt", "id": i}); return {"geladen": True, "hinweis": "Skripte, Notizen und Bearbeitungen sind zurückgesetzt. Druckdateien entstehen erst beim nächsten Bauen neu"}
+def skript_lauf(i, s, arg, ordner):
+    """Startet ein Python-Skript des Projekts ohne Shell und merkt sich gelungene Läufe, damit der Nutzer selbst neu bauen kann."""
+    w = quelle(i); s = str(s).replace("\\", "/"); arg = [str(x) for x in arg or []][:40]; wo = in_quelle(i, ordner or "."); dr, fl = geraet(i); fest = bool(akte.info(projekt(i)).get("duese"))
     if s == "ausgabe.py": p = os.path.join(WERKZEUG, s) if (dr, fl, fest) == (X2D, "standard", False) else os.path.join(HIER, "ausgabe_drucker.py")
     else: p = in_quelle(i, s)
     if not p.endswith(".py"): raise Fehler("Nur Python-Skripte")
+    e = claude_chat.umgebung(); e["MPLBACKEND"] = "Agg"; e["STUDIO_DRUCKER"] = dr; e["STUDIO_FLUSS"] = fl; e["STUDIO_DUESE_FEST"] = "1" if fest else ""; z = time.time()
+    with psperre:
+        if i in SKRIPT: raise Fehler("In diesem Projekt läuft schon ein Skript")
+        x = SKRIPT[i] = subprocess.Popen([PY, p, *arg], cwd=wo, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=e, creationflags=claude_chat.LEISE)
+    try: aus = x.communicate(timeout=840)[0]
+    except subprocess.TimeoutExpired: claude_chat._ende(x); aus = x.communicate()[0] + "\nNach 14 Minuten abgebrochen".encode()
+    finally: SKRIPT.pop(i, None)
+    if x.returncode == 0 and any(d["zeit"] >= z - 1 for d in a_dateien({"id": i})["dateien"] if not d["doku"]):      # reine Messungen zählen nicht
+        l = {"skript": s, "argumente": arg, "ordner": os.path.relpath(wo, os.path.realpath(w)).replace("\\", "/")}
+        with akte.schloss: j = akte.info(projekt(i)); j["laeufe"] = [y for y in j.get("laeufe") or [] if y != l][-7:] + [l]; j["gebaut"] = time.time(); akte._schreib(os.path.join(projekt(i), "info.json"), j)
+    neu = [d["rel"] for d in a_dateien({"id": i})["dateien"] if d["zeit"] >= z - 1 and not d["teil"]][:40]; t = aus.decode("utf-8", "replace")
+    return {"ergebnis": x.returncode, "ausgabe": t if len(t) < 14000 else t[:3000] + "\n…\n" + t[-11000:], "neue_dateien": neu, "sekunden": round(time.time() - z)}
+def a_ki_skript(q):
+    """Claude startet ein Skript. Der Nutzer erlaubt das einmal oder dauerhaft je Projekt."""
+    i = q["id"]; s = str(q["skript"]).replace("\\", "/"); arg = [str(x) for x in q.get("argumente") or []][:40]; quelle(i); in_quelle(i, q.get("ordner") or ".")
+    if s != "ausgabe.py": in_quelle(i, s)
+    if not s.endswith(".py"): raise Fehler("Nur Python-Skripte")
     if not akte.info(projekt(i))["skripte"]:
         f = frage_nutzer(i, "skript", " ".join(["python", s, *arg]))
         if not f["ja"]: raise Fehler("Der Nutzer hat das Skript nicht erlaubt. Frag nach, was er möchte")
         if f["immer"]: akte.setze(projekt(i), {"skripte": True})
-    e = claude_chat.umgebung(); e["MPLBACKEND"] = "Agg"; e["STUDIO_DRUCKER"] = dr; e["STUDIO_FLUSS"] = fl; e["STUDIO_DUESE_FEST"] = "1" if fest else ""; z = time.time()
-    x = subprocess.Popen([PY, p, *arg], cwd=ordner, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=e, creationflags=claude_chat.LEISE); SKRIPT[i] = x
-    try: aus = x.communicate(timeout=840)[0]
-    except subprocess.TimeoutExpired: claude_chat._ende(x); aus = x.communicate()[0] + "\nNach 14 Minuten abgebrochen".encode()
-    finally: SKRIPT.pop(i, None)
-    neu = [d["rel"] for d in a_dateien({"id": i})["dateien"] if d["zeit"] >= z - 1 and not d["teil"]][:40]; melde_alle({"art": "projekt", "id": i}); t = aus.decode("utf-8", "replace")
-    return {"ergebnis": x.returncode, "ausgabe": t if len(t) < 14000 else t[:3000] + "\n…\n" + t[-11000:], "neue_dateien": neu, "sekunden": round(time.time() - z)}
+    r = skript_lauf(i, s, arg, q.get("ordner")); melde_alle({"art": "projekt", "id": i}); b = auf_pruefen(i) if r["ergebnis"] == 0 else []
+    return {**r, **({"bearbeitungen_des_nutzers": b} if b else {})}
+
+# ---------- Selbst weiterbauen in Skript-Projekten ----------
+# Eine Bearbeitung liegt in aufsatz/<id>.json: gewöhnliche Bauschritte, deren erste die Modelldatei des Skripts laden. Läuft das Skript neu, gelten die Schritte für die neue Form.
+def bearbeitungen(i):
+    o = os.path.join(projekt(i), "aufsatz"); out = []
+    for f in sorted(os.listdir(o)) if os.path.isdir(o) else []:
+        j = lies(os.path.join(o, f)) if f.endswith(".json") else None
+        if j and isinstance(j.get("schritte"), list): out.append({"id": f[:-5], "name": j["name"], "quelle": j.get("quelle", ""), "schritte": sum(s["typ"] != "import" for s in j["schritte"]), "fehlt": not os.path.isfile(os.path.join(projekt(i), "quelle", j.get("quelle", "")))})
+    return out
+def auf_pruefen(i):
+    """Passen die Schritte noch auf die neu gebauten Teile?"""
+    out = []
+    for b in bearbeitungen(i):
+        try: f = rechne(i, doc_lies(i, b["id"]))["fehler"]
+        except Fehler as x: f = {"": str(x)}
+        out.append({"bearbeitung": b["id"], "name": b["name"], "passt": not f, **({"fehler": f} if f else {})})
+    return out
+def a_auf_pruefen(q): return {"bearbeitungen": auf_pruefen(q["id"])}
+glatt = lambda n: re.sub(r"(?i)\.(stl|step|stp|obj|3mf)$", "", n).replace("+", " ").strip()
+def zwillinge(i, p, teile):
+    """Zu Netz-Teilen die gleichnamige STEP-Datei mit gleichem Volumen: Nur daran lassen sich Kanten runden und Flächen aushöhlen. {Nummer: (Pfad, Rahmen)}"""
+    S = {}
+    for o, dirs, files in os.walk(os.path.dirname(p)):
+        dirs[:] = [d for d in dirs if not d.startswith((".", "_"))]
+        for f in files:
+            if f.lower().endswith((".step", ".stp")): S.setdefault(glatt(f).lower(), os.path.join(o, f))
+    k = {n: S[glatt(t["name"]).lower()] for n, t in enumerate(teile) if glatt(t["name"]).lower() in S}; out = {}
+    if not k: return out
+    try: K = {x["id"]: x for x in KERN("bauen", {"doc": {"params": [], "schritte": [{"id": f"t{n}", "typ": "import", "name": "", "p": {"datei": s}} for n, s in k.items()]}, "ohne_netz": True}, 120)["koerper"]}
+    except Fehler: return out
+    import numpy as np
+    for n, s in k.items():
+        a = teile[n]["v"][teile[n]["f"]]; v = abs(float(np.einsum("ij,ij->i", a[:, 0], np.cross(a[:, 1], a[:, 2])).sum() / 6)); x = K.get(f"t{n}")
+        if x and abs(x["volumen"] - v) < .02 * v + .5: out[n] = (s, x["rahmen"])
+    return out
+def a_aufsatz(q):
+    """Bearbeitung zu einer Modelldatei öffnen oder anlegen. teile: nur diese Teile der Datei (Nummern)."""
+    i = q["id"]; w = os.path.realpath(quelle(i)); p = in_quelle(i, q["datei"]); rel = os.path.relpath(p, w).replace("\\", "/")
+    if not p.lower().endswith(ENDUNG): raise Fehler("Bearbeiten lassen sich nur Modelle")
+    da = next((b["id"] for b in bearbeitungen(i) if b["quelle"].lower() == rel.lower()), None); doc = doc_lies(i, da) if da else None
+    if da and not q.get("teile"): return a_laden({"id": i, "auf": da})
+    step = p.lower().endswith((".step", ".stp")); T = [{"name": glatt(os.path.basename(p)), "farbe": None}] if step else netzdatei.voll_3mf(p)["teile"] if p.lower().endswith(".3mf") else netzdatei.lade(p)
+    nur = [int(n) for n in q.get("teile") or range(len(T)) if 0 <= int(n) < len(T)]; hat = {(s["p"].get("tn"), s["p"].get("teil")) for s in doc["schritte"] if s["typ"] == "import"} if doc else set()
+    if len(nur) > 40: raise Fehler("Das sind sehr viele Teile auf einmal. Bitte zuerst in der Ansicht ein Teil anklicken")
+    nur = [n for n in nur if (T[n]["name"], str(n)) not in hat]
+    if da and not nur: return a_laden({"id": i, "auf": da})
+    Z = {} if step else zwillinge(i, p, T); einzeln = len(T) == 1; K = druckdaten.katalog(geraet(i)[0])
+    if not doc: doc = {"name": glatt(os.path.basename(p)), "art": "aufsatz", "quelle": rel, "params": [], "schritte": [], "filamente": [], "filament": {}}
+    if not einzeln:
+        import numpy as np
+        def luft(v): lo, hi = v.min(0), v.max(0); r = np.maximum(4, (hi - lo) * .1) * (1, 1, 0); return np.array([lo - r, hi + r])  # Das Skript kann die Teile später größer bauen
+        R = [luft(T[n]["v"]) for n in nur]; lage = [[float(a[0]), float(a[1])] for a in netzdatei.anordnen([{**T[n], "v": v} for n, v in zip(nur, R)], druckdaten.bett(einst()["drucker"])[0])]
+        if doc:  # Neue Teile rechts neben die vorhandenen
+            try: rechts = max((k["rahmen"][3] for k in rechne(i, doc)["koerper"]), default=None)
+            except Fehler: rechts = None
+            if rechts is not None:
+                links = min(float(v[0][0]) + l[0] for v, l in zip(R, lage))
+                for l in lage: l[0] += rechts + 4 - links
+    ids = {s["id"] for s in doc["schritte"]}; namen = {s["name"] for s in doc["schritte"]}; prof = {}
+    if p.lower().endswith(".3mf"): prof = {x["nr"]: x for x in netzdatei.voll_3mf(p)["filamente"]}
+    if not doc["filamente"]:
+        erst = prof.get(T[nur[0]].get("filament"), {}); doc["filamente"] = [{"profil": erst["profil"], "farbe": erst["farbe"].upper()}] if erst.get("profil") in K and re.fullmatch(r"#[0-9a-fA-F]{6}", erst.get("farbe") or "") else []
+    filamente_in(doc)
+    for k, n in enumerate(nur):
+        t = T[n]; s, r = Z.get(n, (p, None)); m = 1; name = glatt(t["name"]) or doc["name"]; nn = name
+        while nn in namen: m += 1; nn = f"{name} {m}"
+        b = re.sub(r"\W+", "_", nn).strip("_").lower()[:30] or "teil"; m = 1; x = b
+        while x in ids: m += 1; x = f"{b}_{m}"
+        ids.add(x); namen.add(nn); f = {"datei": "quelle/" + os.path.relpath(s, w).replace("\\", "/"), "op": "neu", "ziel": ""}
+        if not step and n not in Z: f.update(teil="" if einzeln else str(n), tn=t["name"])
+        elif not einzeln: f.update(tn=t["name"], teil=str(n))
+        if not einzeln: v = t["v"]; lo, hi = v.min(0), v.max(0); f.update(mitte=True, x=f"{(lo[0] + hi[0]) / 2 + lage[k][0]:.3f}".rstrip("0").rstrip("."), y=f"{(lo[1] + hi[1]) / 2 + lage[k][1]:.3f}".rstrip("0").rstrip("."))
+        doc["schritte"].append({"id": x, "typ": "import", "name": nn[:80], "aktiv": True, "p": {**VORGABEN["import"]["vorgabe"], **f}})
+        if (y := prof.get(t.get("filament"), {})).get("profil") in K and re.fullmatch(r"#[0-9a-fA-F]{6}", y.get("farbe") or ""): doc["filament"][x] = filament_nr(doc, y["farbe"], y["profil"])
+    with psperre:
+        if not da:
+            b = re.sub(r"\W+", "_", doc["name"]).strip("_").lower()[:50] or "teil"; da, m = b, 1
+            while os.path.exists(os.path.join(projekt(i), "aufsatz", da + ".json")): m += 1; da = f"{b}_{m}"
+        schreib(os.path.join(projekt(i), "aufsatz", da + ".json"), doc); schmutzig[i] = time.time()
+    return a_laden({"id": i, "auf": da})
+def a_aufsatz_weg(q):
+    """Bearbeitung löschen. Die Versionen des Projekts behalten sie."""
+    i = q["id"]
+    with psperre: p = pdatei(i, q["auf"]); n = lies(p)["name"]; sichern(i); os.remove(p); sichern(i, f"Bearbeitung „{n}“ gelöscht", q.get("wer", "Du"))
+    melde_alle({"art": "projekt", "id": i, "auf": q["auf"]}); return {}
+def a_ki_bearbeitungen(q): return {"bearbeitungen": [{("eigene_schritte" if k == "schritte" else k): v for k, v in b.items()} for b in bearbeitungen(q["id"])]}
+def a_ki_bearbeiten(q): r = a_aufsatz({"id": q["id"], "datei": q["datei"]}); melde_alle({"art": "projekt", "id": q["id"]}); return {"bearbeitung": r["auf"], **a_ki_lesen({"id": q["id"], "auf": r["auf"]})}
+# Maße aus den Skripten
+def bauplan(i):
+    """Die Läufe, mit denen das Projekt zuletzt gebaut wurde: ein Generator und was danach die Druckdatei schreibt."""
+    L = []
+    for l in akte.info(projekt(i)).get("laeufe") or []:
+        try: l["skript"] == "ausgabe.py" or in_quelle(i, l["skript"]); in_quelle(i, l["ordner"])
+        except Fehler: continue
+        L.append(l)
+    n = next((k for k in range(len(L) - 1, -1, -1) if L[k]["skript"] != "ausgabe.py"), None)
+    if n is not None: return [L[n], *[l for l in L[n + 1:]]]
+    return [{"skript": "bauen.py", "argumente": [], "ordner": "."}] if os.path.isfile(os.path.join(quelle(i), "bauen.py")) else []
+def a_masse(q):
+    """Benannte Maße der Skripte, die gerade gelten: die im obersten Ordner und die zuletzt gestarteten."""
+    i = q["id"]; w = quelle(i); P = bauplan(i); L = [f for f in sorted(os.listdir(w)) if f.endswith(".py")]; L += [l["skript"] for l in P if l["skript"] not in (*L, "ausgabe.py")]; out = []
+    for s in L[:40]:
+        try: m = skriptmass.lies(open(os.path.join(w, s), "rb").read())
+        except OSError: continue
+        if m: out.append({"skript": s, "masse": m[:120]})
+    gebaut = akte.info(projekt(i)).get("gebaut") or max((d["zeit"] for d in a_dateien({"id": i})["dateien"] if not d["doku"]), default=time.time())      # neuer geändert: neu bauen
+    return {"skripte": out, "bauen": [l["skript"] for l in P], "laeuft": i in SKRIPT, "offen": any(os.path.getmtime(os.path.join(w, x["skript"])) > gebaut for x in out)}
+def a_mass_setzen(q):
+    i = q["id"]; ruhig(i); p = in_quelle(i, q["skript"])
+    if i in SKRIPT: raise Fehler("Gerade wird neu gebaut. Bitte kurz warten")
+    if not p.endswith(".py"): raise Fehler("Nur Python-Skripte")
+    with psperre:
+        roh = open(p, "rb").read(); alt = next((m["wert"] for m in skriptmass.lies(roh) if m["name"] == q["name"]), None)
+        if alt != q["alt"]: raise Fehler("Das Skript hat sich inzwischen geändert. Bitte noch einmal eingeben")
+        neu = skriptmass.setze(roh, q["name"], q["wert"])
+        if neu != roh:
+            sichern(i); schreib(p, neu); sichern(i, f"{q['name']} {alt} → {next(m['wert'] for m in skriptmass.lies(neu) if m['name'] == q['name'])}")
+    return a_masse(q)
+def a_neu_bauen(q):
+    """Der Nutzer baut selbst neu: dieselben Skripte wie beim letzten Mal."""
+    i = q["id"]; ruhig(i); P = bauplan(i); r = None
+    if not P: raise Fehler("Das Studio weiß noch nicht, welches Skript hier baut. Bitte Claude, einmal neu zu bauen")
+    for l in P:
+        r = skript_lauf(i, l["skript"], l["argumente"], l["ordner"])
+        if r["ergebnis"]: break
+    melde_alle({"art": "projekt", "id": i}); return {"gut": r["ergebnis"] == 0, "skript": l["skript"], "ausgabe": r["ausgabe"][-6000:], "neue_dateien": r["neue_dateien"], "bearbeitungen": auf_pruefen(i) if r["ergebnis"] == 0 else []}
 # Andere Projekte: Claude darf sie lesen und Teile daraus holen, ändern kann es nur das eigene
 LESBAR = (".py", ".md", ".txt", ".json", ".toml", ".csv", ".yaml", ".yml", ".scad")
 def a_ki_projekte(q):
@@ -1079,7 +1232,7 @@ def a_export(q):
     with psperre: sichern(q["id"])
     d = projekt(q["id"]); z = os.path.join(d, "export", f"{datetime.datetime.now():%Y-%m-%d %H-%M-%S}"); r = exportiere(q, d, z)
     if r.get("mf3"):
-        akte.eintrag(d, {"art": "testdruck" if q.get("testdruck") else "druckdatei", "titel": q.get("titel") or ("Testdruck" if q.get("testdruck") else "Druckdatei") + f" {datetime.date.today():%d.%m.}", "datei": r["mf3"], "version": akte.aktuelle(d)}, akte_datei(d)); akte_neu(q["id"])
+        akte.eintrag(d, {"art": "testdruck" if q.get("testdruck") else "druckdatei", "titel": q.get("titel") or (str(q["doc"].get("name"))[:80] + ("" if not q.get("testdruck") else ", Testdruck") if q.get("auf") else "Testdruck" if q.get("testdruck") else "Druckdatei") + f" {datetime.date.today():%d.%m.}", "datei": r["mf3"], "version": akte.aktuelle(d)}, akte_datei(d)); akte_neu(q["id"])
     return r
 def exportiere(q, d, z):
     doc = filamente_in(q["doc"]); F = doc["filamente"]; dr, fl = geraet(q["id"]); K = druckdaten.katalog(dr)
@@ -1088,7 +1241,7 @@ def exportiere(q, d, z):
     if fehlt: raise Fehler(f"Für den {mein_drucker(q['id'])['name']} mit {str(mein_drucker(q['id'])['duese']).replace('.', ',')}-mm-Düse kennt Bambu Studio „{'“ und „'.join(fehlt)}“ nicht. Bitte links ein anderes Filament wählen")
     r = KERN("export", {**q, "ordner": d, "ziel": z, **raum()}, 180); r["ordner"] = z
     if q.get("mf3"):
-        ziel = os.path.join(z, q["id"] + ".3mf"); sp = lies(os.path.join(z, "spec.json"))
+        ziel = os.path.join(z, ((re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(doc.get("name") or "")).strip(" .")[:80] if q.get("auf") else "") or q["id"]) + ".3mf"); sp = lies(os.path.join(z, "spec.json"))
         if q.get("png"): schreib(os.path.join(z, "vorschau.png"), base64.b64decode(q["png"].split(",")[-1])); sp["vorschau"] = "vorschau.png"; schreib(os.path.join(z, "spec.json"), sp)
         sp["drucker"] = dr; sp["fluss"] = fl; sp["einstellungen"] = {"enable_support": "1" if q.get("stuetzen") else "0"}; schreib(os.path.join(z, "spec.json"), sp)
         x = subprocess.run([PY, os.path.join(HIER, "mach3mf.py"), os.path.join(z, "spec.json"), ziel], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000 if os.name == "nt" else 0)

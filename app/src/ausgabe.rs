@@ -18,7 +18,7 @@ impl Studio {
     }
     pub fn zur_ansicht(&mut self, druck: bool) {
         if druck == self.druck { return } let p = self.w.paar.clone();
-        if druck && !s(&p, "druckversion").is_empty() { let i = s(&p, "druckversion").to_owned(); return self.oeffne(&i) } if druck && s(&p, "zweck") == "modell" && self.hat_doc() { return self.druckversion() }
+        if druck && !s(&p, "druckversion").is_empty() { let i = s(&p, "druckversion").to_owned(); return self.oeffne(&i) } if druck && s(&p, "zweck") == "modell" && self.hat_doc() && !self.ist_code() { return self.druckversion() }
         if !druck && !s(&p, "vorlage").is_empty() { let i = s(&p, "vorlage").to_owned(); return self.oeffne_dann(&i, |st| st.setze_ansicht(false)) } self.setze_ansicht(druck)
     }
     pub fn setze_ansicht(&mut self, druck: bool) { self.druck = druck; self.a.ueberhang = false; if self.modus == Modus::Werkstatt || self.modus == Modus::Ansicht { self.zeige_koerper() } }

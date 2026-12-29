@@ -4,7 +4,7 @@
 //! Für Tests: STUDIO_PROBE=<Ordner> legt die Verknüpfungen dort ab statt im echten Startmenü und nimmt einen eigenen Registry-Eintrag.
 //! Das Fenster steht in fenster.rs. Klappt es nicht (kein OpenGL), übernehmen die einfachen Dialoge hier.
 #![windows_subsystem = "windows"]
-use sprache::en; use texte::{f, t}; mod fenster; #[path = "../../src/sprache.rs"] #[allow(dead_code)] mod sprache; mod laden; #[path = "../../src/stil.rs"] #[allow(dead_code)] mod stil; #[path = "../../src/symbole.rs"] #[allow(dead_code)] mod symbole;
+use sprache::en; use texte::{f, t}; mod druckbild; mod fenster; #[path = "../../src/sprache.rs"] #[allow(dead_code)] mod sprache; mod laden; #[path = "../../src/stil.rs"] #[allow(dead_code)] mod stil; #[path = "../../src/symbole.rs"] #[allow(dead_code)] mod symbole;
 /// Den Testzugang hat nur die App
 mod testzugang { pub fn merke(_: &eframe::egui::Ui, _: &str, _: eframe::egui::Rect) {} }
 use std::{

@@ -1,7 +1,7 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 //! 3D Studio als Desktop-App. Oberfläche und 3D-Ansicht sind Rust, gerechnet wird im Python-Dienst (dienst.py) mit build123d.
 #![allow(dead_code)]
-mod akte; mod ansicht; mod ausgabe; mod bibliothek; mod bilder; mod chat; mod dialoge; mod dienst; mod druck; mod filament; mod formel; mod greifer; mod markt; mod messen; mod netz; mod schritte; mod skizze; mod sprache; mod stil; mod symbole; mod testzugang; mod update; mod vorschau; mod werkstatt; mod worte; mod zeichner; mod zwischen;
+mod akte; mod ansicht; mod aufsatz; mod ausgabe; mod bibliothek; mod bilder; mod chat; mod dialoge; mod dienst; mod druck; mod filament; mod formel; mod greifer; mod markt; mod messen; mod netz; mod schritte; mod skizze; mod sprache; mod stil; mod symbole; mod testzugang; mod update; mod vorschau; mod werkstatt; mod worte; mod zeichner; mod zwischen;
 use ansicht::Ansicht;
 use dialoge::{Dialog, Meldung};
 use eframe::egui::{self, *};
@@ -85,7 +85,7 @@ impl Studio {
     pub fn ereignis(&mut self, e: &Value) {
         let da = s(e, "id") == self.chat_id(); let bib = self.modus == Modus::Bibliothek;
         match s(e, "art") {
-            "druck" => self.druck_gemeldet(), "chat" if da => self.chat_hole(), "akte" if da && self.id.is_some() => self.lade_akte(), "projekt" if da && self.ist_code() => { self.code_neu(); self.vor_neu() } "projekt" if da && self.hat_doc() => self.neuer_stand(false),
+            "druck" => self.druck_gemeldet(), "chat" if da => self.chat_hole(), "akte" if da && self.id.is_some() => self.lade_akte(), "projekt" if da && self.ist_code() => { if self.hat_auf() { self.auf_neu() } else { self.code_neu() } self.vor_neu() } "projekt" if da && self.hat_doc() => self.neuer_stand(false),
             "update" => self.upd_ereignis(e),
             "vorschau" if da && self.id.is_some() => self.vor_ereignis(s(e, "vorschau")),
             "zeigen" if da && self.ist_code() => { self.w.vor.an = false; let p = s(e, "pfad").to_owned(); self.lade_dateien(move |st| if let Some(d) = liste(&st.w.code, "dateien").iter().find(|d| s(d, "pfad") == p).cloned() { st.zeige_datei(d) }) }
@@ -118,7 +118,7 @@ impl Studio {
                 let pfad = s(&self.datei, "pfad").to_owned();
                 if self.w.zurueck.is_some() { if knopf(sy::ZURUECK, t!("Zurück zum Modell")).zeig(ui).clicked() { self.zurueck_zum_modell() } stil::rechts(ui, |ui| { self.export_knopf(ui, Some(&pfad), true); ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, t!("Druckplatten"), stil::serifen(20.0), f.tinte)); }); return }
                 if knopf(sy::ZURUECK, t!("Modelle")).zeig(ui).clicked() { self.bibliothek() } if self.ist_code() { self.name_feld(ui) } if !pfad.is_empty() { self.ansicht_wahl(ui) }
-                stil::rechts(ui, |ui| { if self.ist_code() { if !pfad.is_empty() { self.export_knopf(ui, Some(&pfad), true) } self.projekt_knopf(ui); self.version_knopf(ui); self.claude_knopf(ui); self.mw_knopf(ui); ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, s(&self.datei, "rel"), stil::normal(12.5), f.leise)); return }
+                stil::rechts(ui, |ui| { if self.ist_code() { if !pfad.is_empty() { self.export_knopf(ui, Some(&pfad), true) } self.auf_knopf(ui); self.projekt_knopf(ui); self.version_knopf(ui); self.claude_knopf(ui); self.mw_knopf(ui); ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, s(&self.datei, "rel"), stil::normal(12.5), f.leise)); return }
                     if !pfad.is_empty() { if knopf(sy::STIFT, t!("Als Projekt bearbeiten")).haupt().zeig(ui).clicked() { let d = self.datei.clone(); self.bearbeite(d) } self.export_knopf(ui, Some(&pfad), false) } ui.with_layout(Layout::left_to_right(Align::Center), |ui| stil::kurz(ui, s(&self.datei, "name"), stil::serifen(20.0), f.tinte)); });
             }
         } }));

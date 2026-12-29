@@ -1,7 +1,7 @@
 # MakerWorld-Ansicht: Chromium (CEF) in einem eigenen kleinen Programm. bootstrap.exe aus dem CEF-Paket lädt diese DLL und schaltet die Sandbox ein.
 [package]
 name = "markt"
-version = "2.4.0"
+version = "2.5.0"
 edition = "2021"
 
 [lib]

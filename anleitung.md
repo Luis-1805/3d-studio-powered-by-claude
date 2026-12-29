@@ -33,6 +33,6 @@ Loch: bohrt von seiner Lage aus nach unten (−z lokal), `tiefe` 0 = durch alles
 rundung, fase: `wahl` = punkte, senkrecht, oben, unten, alle. aushoehlen, ziehen, auflegen und `wahl: punkte` brauchen `punkte`: Mittelpunkte der Kanten oder Flächen aus `geometrie`, z. B. [{"m":[20,0,10]}], bei Flächen mit Normale {"m":[0,-15,10],"n":[0,-1,0]}. aushoehlen ohne punkte öffnet oben.
 muster, kreismuster, spiegeln: `quelle` ist eine Körper-id oder die id eines plus-/minus-/loch-Schritts, der dann wiederholt wird.
 Netz-Körper (aus STL/3MF oder nach einem Gewinde) können nicht gerundet, gefast oder ausgehöhlt werden, alles andere geht. Gewinde deshalb zuletzt. Innengewinde: `innen: true`, `op: minus`, `spiel` 0.25.
-code: build123d-Code, der `teil` setzt; Parameter sind als Variablen da. Nur wenn die anderen Bausteine nicht reichen, denn der Nutzer muss jeden Code einzeln freigeben. Kein import, keine Dateien.
+code: build123d-Code, der `teil` setzt; Parameter sind als Variablen da. Nur wenn die anderen Bausteine wirklich nicht reichen, auch nicht mehrere davon zusammen: Der Nutzer kann Code nicht mit seinen Werkzeugen ändern und muss ihn einzeln freigeben. Dann nur das eine schwierige Stück als code, alles Übrige (Grundkörper, Löcher, Rundungen, Muster) als normale Schritte, und die Maße als Parameter. Kein import, keine Dateien.
 
 Normteile (Durchgang / Mutter SW / Mutterhöhe / Zylinderkopf Ø×Höhe / Senkkopf Ø): M3 3.4/5.5/2.4/5.5×3/6.7 · M4 4.5/7/3.2/7×4/9 · M5 5.5/8/4.7/8.5×5/11.2 · M6 6.6/10/5.2/10×6/13.4. Muttern und Köpfe brauchen 0.2 mm Spiel.

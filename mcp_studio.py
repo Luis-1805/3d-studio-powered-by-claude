@@ -71,6 +71,7 @@ SORT = [
  werkzeug("ablage_lesen", "Alle Kategorien, Projekte und Modelldateien mit ihrer Zuordnung.", {"suche": S("Suchwörter"), "nur_offen": {"type": "boolean", "description": "nur Dateien ohne Kategorie"}}, projekt=False),
  werkzeug("ablage_ordnen", "Ordnet Dateien und Projekte Kategorien, Projekten, Arten und Status zu. Verschiebt nichts auf der Festplatte. Viele auf einmal möglich. Leerer Text entfernt eine Angabe.", {"zuordnungen": {"type": "array", "items": {"type": "object", "properties": {"dateien": L("Datei-ids"), "projekte": L("Projektnamen, deren Kategorie oder Status gesetzt wird"), "kategorie": S("Kategorie"), "projekt": S("Dateien diesem Projekt zuordnen"), "art": S("Art der Dateien", enum=[*ARTEN, ""]), "status": S("Status der Projekte", enum=STATUS), "notiz": S("Notiz zu den Dateien")}}}}, ["zuordnungen"], projekt=False),
  werkzeug("kategorien_setzen", "Legt die Kategorienliste fest (vollständige Liste) oder benennt Kategorien um.", {"liste": L("alle Kategorien"), "umbenennen": {"type": "object", "description": "alt → neu"}}, projekt=False)]
+STUDIO = W
 if A.code: W = [
  werkzeug("skript_starten", "Startet ein Python-Skript aus dem Projekt (ohne Shell) oder ausgabe.py aus dem Werkzeugkasten und liefert Ausgabe und neue Dateien.", {"skript": S("Pfad im Projekt, z. B. bauen.py, oder ausgabe.py"), "argumente": L("Argumente"), "ordner": S("Arbeitsordner im Projekt, Standard: oberster")}, ["skript"]),
  werkzeug("ansehen", "Bild einer STL-/3MF-Datei des Projekts: fünf Ansichten und ein Schnitt.", {"datei": S("Pfad im Projekt"), "teile": L("nur Teile, deren Name das enthält"), "schnittachse": S("Achse", enum=["x", "y", "z"]), "schnitt_bei": {"type": "number"}}, ["datei"]),
@@ -79,6 +80,16 @@ if A.code: W = [
  werkzeug("filamente_setzen", "Schreibt andere Filamente oder eine andere Zuordnung in eine Kopie der 3MF („… (Filamente).3mf“). Form und Vorlage bleiben gleich. Für dauerhafte Änderungen eines Generators besser dessen spec.json anpassen.", {"datei": S("Pfad im Projekt"), "filamente": {"type": "array", "description": "nur geänderte oder neue", "items": {"type": "object", "properties": {"nr": {"type": "integer"}, "profil": S("Name aus filamente_lesen"), "farbe": S("#RRGGBB")}, "required": ["nr"]}}, "teile": {"type": "object", "description": "Teil des Namens → Filamentnummer"}}, ["datei"]),
  werkzeug("zeigen", "Zeigt dem Nutzer eine Modelldatei des Projekts in der 3D-Ansicht.", {"datei": S("Pfad im Projekt")}, ["datei"]),
  werkzeug("leitfaden", "Geprüfte build123d-Muster und die Übersicht des Werkzeugkastens (modell.py, pruef.py, cad.py, ausgabe.py)."), *[w for w in W if w["name"] in ("versionen", "version_laden", "bibliothek_suchen")]]
+if A.code:                                                                 # Bauschritte des Nutzers auf Teilen, die ein Skript gebaut hat
+    B = {"bearbeitung": S("id aus bearbeitungen_lesen")}; aend = next(w for w in STUDIO if w["name"] == "projekt_aendern")["inputSchema"]["properties"]
+    W += [werkzeug("bearbeitungen_lesen", "Bearbeitungen des Nutzers: Bauschritte, die er im Studio auf fertige Teile der Skripte gesetzt hat. Ohne bearbeitung die Liste, mit bearbeitung deren Parameter, Schritte, Fehler und Körper.", B),
+     werkzeug("bearbeitung_anlegen", "Öffnet zu einer Modelldatei des Projekts die Bearbeitung des Nutzers oder legt sie an. Nur, wenn der Nutzer mit den Werkzeugen des Studios weiterarbeiten will; sonst das Skript ändern.", {"datei": S("Pfad im Projekt")}, ["datei"]),
+     werkzeug("bearbeitung_aendern", "Ändert Parameter und Schritte einer Bearbeitung und rechnet sie. Entstehen dabei Fehler, wird nichts gespeichert. Aufbau der Schritte: anleitung.", {**B, **{k: aend[k] for k in ("notiz", "params", "schritte")}}, ["bearbeitung", "notiz"]),
+     werkzeug("bearbeitung_ansehen", "Bild einer Bearbeitung: fünf Ansichten und ein Schnitt. Mit pruefen: true dazu Wandstärke, Überhang und Abstände.", {**B, "pruefen": {"type": "boolean"}, "schnittachse": S("Achse", enum=["x", "y", "z"]), "schnitt_bei": {"type": "number"}}, ["bearbeitung"]),
+     werkzeug("bearbeitung_geometrie", "Kanten und Flächen eines Körpers der Bearbeitung mit Mittelpunkten, um sie in Schritten zu wählen.", {**B, "koerper": S("Körper-id; leer = letzter")}, ["bearbeitung"]),
+     werkzeug("bearbeitung_exportieren", "Erstellt STL und 3MF aus einer Bearbeitung und slict zur Probe.", {**B, "titel": S("Name in der Projektakte"), "testdruck": {"type": "boolean"}}, ["bearbeitung"]),
+     werkzeug("bearbeitung_loeschen", "Entfernt eine Bearbeitung, nachdem ihre Schritte ins Skript übernommen und geprüft sind oder der Nutzer es verlangt.", B, ["bearbeitung"]),
+     werkzeug("anleitung", "Bauanleitung: alle Schritt-Typen und Felder für bearbeitung_aendern. Vor der ersten Änderung lesen.")]
 W = SORT + AKTE[:3] + [w for w in W if w["name"] == "bibliothek_suchen"] if A.ablage else W + VOR + AKTE + (FREMD if A.projekt else [])
 if A.ablage: W.append(werkzeug("projekt_anlegen", "Legt ein leeres Projekt an, dem Dateien zugeordnet werden können.", {"name": S("Name"), "kategorie": S("Kategorie"), "beschreibung": S("Beschreibung")}, ["name"], projekt=False))
 elif not A.projekt: W += SORT; W += [werkzeug("projekte", "Listet alle Studio-Projekte.", projekt=False), werkzeug("projekt_anlegen", "Legt ein leeres Projekt an.", {"name": S("Name"), "zweck": S("druck = zum Drucken, modell = nur 3D-Modell ohne Druck", enum=["druck", "modell"])}, ["name"], projekt=False),
@@ -116,6 +127,16 @@ def tu(n, a):
     if n == "leitfaden": sys.path.insert(0, HIER); from orte import WERKZEUG as W3; return t("\n\n".join(open(os.path.join(W3, *p), encoding="utf-8").read() for p in (("skill", "build123d.md"),)) + "\n\n# Köpfe der Werkzeuge\n" + "\n".join(f"## {f}\n" + open(os.path.join(W3, f), encoding="utf-8").read()[:1800] for f in ("modell.py", "pruef.py", "cad.py", "make3mf.py", "ausgabe.py")))
     if n == "ansehen" and A.code: return [{"type": "image", "data": ruf("ki_datei_ansehen", id=i, datei=a["datei"], teile=a.get("teile"), achse=a.get("schnittachse", "y"), bei=a.get("schnitt_bei"))["png"], "mimeType": "image/png"}]
     if n == "pruefen" and A.code: return t(ruf("ki_datei_pruefen", id=i, **a))
+    if n.startswith("bearbeitung"):
+        b = a.pop("bearbeitung", None); bild = lambda d: {"type": "image", "data": d["png"], "mimeType": "image/png"}
+        if n == "bearbeitungen_lesen": return t(ruf("ki_lesen", id=i, auf=b) if b else ruf("ki_bearbeitungen", id=i))
+        if n == "bearbeitung_anlegen": return t(ruf("ki_bearbeiten", id=i, datei=a["datei"]))
+        if not b: raise ValueError("bearbeitung fehlt")
+        if n == "bearbeitung_aendern": return t(ruf("ki_aendern", id=i, auf=b, **{k: a[k] for k in ("notiz", "params", "schritte") if k in a}))
+        if n == "bearbeitung_ansehen": return [bild(ruf("ki_ansehen", id=i, auf=b, achse=a.get("schnittachse", "y"), bei=a.get("schnitt_bei"))), *(t(ruf("ki_pruefen", id=i, auf=b)) if a.get("pruefen") else [])]
+        if n == "bearbeitung_geometrie": r = ruf("ki_geometrie", id=i, auf=b, koerper=a.get("koerper")); return t("\n".join(r["zeilen"]))
+        if n == "bearbeitung_exportieren": return t(ruf("ki_export", id=i, auf=b, testdruck=a.get("testdruck"), titel=a.get("titel")))
+        if n == "bearbeitung_loeschen": ruf("aufsatz_weg", id=i, auf=b, wer="Claude"); return t("Gelöscht. In den Versionen bleibt sie erhalten")
     if n == "projekt_lesen": return t(ruf("ki_lesen", id=i))
     if n == "projekt_aendern": return t(ruf("ki_aendern", id=i, **{k: a[k] for k in ("notiz", "params", "schritte", "farben", "filamente", "filament") if k in a}))
     if n == "ansehen": return [{"type": "image", "data": ruf("ki_ansehen", id=i, achse=a.get("schnittachse", "y"), bei=a.get("schnitt_bei"), koerper=a.get("koerper"))["png"], "mimeType": "image/png"}]

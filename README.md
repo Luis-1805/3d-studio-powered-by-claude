@@ -27,6 +27,8 @@
 
 **Design**
 - Build parts with Claude or by hand, with named dimensions you can change at any time
+- Edit parts built by scripts with the same tools; your steps are applied again after every rebuild
+- Change the dimensions of a script directly in the app
 - Paste images, PDFs, text files and models into the chat with Ctrl+V
 - See parts assembled and in place, including surroundings that are not printed
 - Create pure 3D models and turn them into a print version later

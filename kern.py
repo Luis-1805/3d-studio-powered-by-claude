@@ -212,18 +212,31 @@ def b_uebergang(p, z):
         if p["f" + i] == "kreis": mass(b); return Circle(b / 2)
         mass(b, t); r = z(p.get("r" + i, 0)); return RectangleRounded(b, t, r) if r > 0 else Rectangle(b, t)
     mass(z(p["h"])); return loft([f("1"), Pos(z(p.get("vx", 0)), z(p.get("vy", 0)), z(p["h"])) * f("2")])
+GELESEN = [None, None]
+def lade_netz(pfad):
+    """Zuletzt gelesene Datei behalten: Bearbeitungen holen viele Teile aus derselben 3MF."""
+    st = os.stat(pfad); k = (pfad, st.st_mtime_ns, st.st_size)
+    if GELESEN[0] != k: GELESEN[:] = [None, None]; GELESEN[:] = [k, netzdatei.lade(pfad)]
+    return GELESEN[1]
 def b_import(p, z):
     pfad = p["datei"]
     if not os.path.isabs(pfad): pfad = os.path.join(p["_ordner"], pfad)
     if not os.path.exists(pfad): raise ValueError(f"Datei fehlt: {os.path.basename(pfad)}")
     s = z(p.get("s", 1)); mass(s)
     if pfad.lower().endswith((".step", ".stp")):
-        t = norm(import_step(pfad)); return norm(scale(t, s)) if s != 1 else t
-    teile = netzdatei.lade(pfad)
-    if p.get("teil") not in (None, ""): teile = [teile[int(p["teil"])]]
+        t = norm(import_step(pfad)); return mittig(norm(scale(t, s)) if s != 1 else t, p)
+    teile = lade_netz(pfad)
+    if p.get("teil") not in (None, "") or p.get("tn") and len(teile) > 1:       # tn: Name des Teils, damit es nach dem Neubauen wiedergefunden wird
+        n = int(p.get("teil") or 0); g = [k for k, t in enumerate(teile) if t["name"] == p["tn"]] if p.get("tn") else list(range(len(teile)))
+        if not g or n >= len(teile) and len(g) != 1: raise ValueError(f"Das Teil „{p.get('tn') or n + 1}“ gibt es in {os.path.basename(pfad)} nicht mehr")
+        teile = [teile[n if n in g else g[0]]]
     out = [netzdatei.manifold(t["v"], t["f"], t["name"]) for t in teile]
     m = out[0] if len(out) == 1 else m3.Manifold.batch_boolean(out, m3.OpType.Add)
-    return m.scale([s] * 3) if s != 1 else m
+    return mittig(m.scale([s] * 3) if s != 1 else m, p)
+def mittig(s, p):
+    """mitte: Teil mittig auf z = 0 stellen, damit seine Lage auf der Druckplatte keine Rolle spielt."""
+    if not p.get("mitte"): return s
+    r = rahmen(s); return setze(s, (-(r[0] + r[3]) / 2, -(r[1] + r[4]) / 2, -r[2]))
 def b_code(p, z):
     ns = {k: v for k, v in vars(md).items() if not k.startswith("__")}; ns.update(z.werte)
     exec(compile(p["code"], "Code-Schritt", "exec"), ns)
@@ -249,6 +262,7 @@ def bohrer(p, z, laenge):
 ERZEUGER = {k[2:]: v for k, v in list(globals().items()) if k.startswith("b_")}
 
 # ---------- Auswahl per Lage (bleibt gültig, wenn sich Maße ändern) ----------
+WEIT = [5.]                                                                # so weit darf eine gewählte Kante oder Fläche gewandert sein (Anteil der Körpergröße)
 def waehle(menge, punkte, r, was):
     menge = list(menge); C = np.array([relativ(k.center(), r) for k in menge]); idx = []
     if not punkte: raise ValueError(f"Keine {was} gewählt")
@@ -261,7 +275,8 @@ def waehle(menge, punkte, r, was):
         if "n" in q: d = d + np.array([0 if np.dot(tuple(k.normal_at()), q["n"]) > 0.9 else 10 for k in menge])
         if "l" in q: d = d + 0.05 * np.array([abs(k.length - q["l"]) / max(k.length, q["l"]) for k in menge])
         i = int(np.argmin(d))
-        if d[i] < 5 and i not in idx: idx.append(i)
+        if d[i] >= WEIT[0] and WEIT[0] < 1: raise ValueError(f"Die Form hat sich geändert, eine der gewählten {was} gibt es nicht mehr. Bitte neu auswählen oder den Schritt löschen")
+        if d[i] < WEIT[0] and i not in idx: idx.append(i)
     if not idx: raise ValueError(f"Die gewählten {was} gibt es nicht mehr")
     return [menge[i] for i in idx]
 
@@ -387,7 +402,8 @@ def deutsch(e):
 
 def baue(doc, ordner="", z_aktiv=None):
     global _stand
-    werte, pf = parameter(doc.get("params", [])); zust = ({}, {}); h = "0"; fehler = {}; benutzt = {}
+    auf = doc.get("art") == "aufsatz"; WEIT[0] = .1 if auf else 5.          # auf Teilen aus Skripten streng, denn dort kann sich die ganze Form ändern
+    werte, pf = parameter(doc.get("params", [])); zust = ({}, {}); h = "a" if auf else "0"; fehler = {}; benutzt = {}
     for st in doc["schritte"]:
         if not st.get("aktiv", True): continue
         txt = json.dumps([st["typ"], st["id"], st["name"], st["p"]], ensure_ascii=False, sort_keys=True)
